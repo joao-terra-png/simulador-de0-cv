@@ -21,6 +21,7 @@
             <label class="btn small" for="files-upload">Enviar…</label>
             <input type="file" id="files-upload" class="visually-hidden" multiple>
             <button type="button" class="btn small" data-act="zip" title="Baixar todos os arquivos do projeto em .zip">Baixar .zip</button>
+            <button type="button" class="btn small" data-act="share" title="Gera um link com os arquivos do projeto">Compartilhar link</button>
           </div>
           <ul class="files-tree" aria-label="Arquivos do projeto"></ul>
           <p class="files-persist muted small"></p>
@@ -256,6 +257,10 @@
           opts.onSaved([p]);
         } else if (name === 'zip') {
           download(`${(project.name || 'projeto').replace(/[^\w.-]+/g, '_')}.zip`, project.zip(), 'application/zip');
+        } else if (name === 'share') {
+          const texts = {};
+          for (const [p, e] of project.files) texts[p] = buffers.has(p) ? buffers.get(p).text : e.text;
+          DE0Share.showDialog(DE0Share.linkFor(await DE0Share.encode(project.name || 'projeto', texts)));
         } else if (name === 'save') await save(current);
         else if (name === 'saveall') await saveAll();
         else if (name === 'download') download(current.replace(/^.*\//, ''), buffers.get(current).text);

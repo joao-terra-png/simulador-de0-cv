@@ -54,6 +54,7 @@
                 <option value="1024">últimos 1.024 ciclos</option>
                 <option value="4096">últimos 4.096 ciclos</option>
               </select>
+              <button type="button" id="wave-vcd" class="btn small" disabled title="Arquivo .vcd para abrir no GTKWave ou no Surfer">Baixar VCD</button>
               <span class="muted small">Gravar deixa a simulação mais lenta (um valor por ciclo do CLOCK_50).</span>
             </div>
             <div class="wave-wrap" id="wave-wrap" hidden>
@@ -256,6 +257,7 @@
     function update(m) {
       last = m;
       if (m.wave) lastWave = m.wave;
+      $('wave-vcd').disabled = !(lastWave && lastWave.count && $('wave-on').checked);
       paintValues();
       if (m.wave || !$('wave-on').checked) drawWave();
     }
@@ -268,7 +270,43 @@
     $('wave-depth').addEventListener('change', () => { lastWave = null; send({ type: 'wave', on: $('wave-on').checked, depth: +$('wave-depth').value }); });
     window.addEventListener('resize', () => drawWave());
 
-    return { configure, update, get watched() { return watched; }, get snapshot() { return { last, wave: lastWave }; }, add(name) { const f = findSignal(name); if (f && !watched.some(w => w.name === name)) { watched.push({ name, width: f.width, fmt: f.width === 1 ? 'bin' : 'hex' }); sendWatch(); renderList(); } return !!f; } };
+    // VCD (Value Change Dump): cada amostra é o fim de um ciclo do CLOCK_50 (20 ns)
+    function toVcd() {
+      const wv = lastWave;
+      if (!wv || !wv.count || !last) return null;
+      const st = last.stride, n = wv.count, first = wv.endCycle - n + 1;
+      const vars = watched.map((w, i) => ({ w, it: itemFor(w), id: vcdId(i) })).filter(v => v.it);
+      const bits = (v, i) => {
+        let s = '';
+        for (let b = v.it.width - 1; b >= 0; b--) s += (wv.data[i * st + v.it.off + (b >>> 5)] >>> (b & 31)) & 1;
+        return s;
+      };
+      const val = (v, i) => (v.it.width === 1 ? bits(v, i) + v.id : `b${bits(v, i).replace(/^0+(?=.)/, '')} ${v.id}`);
+      let out = `$date ${new Date().toISOString()} $end\n$version Simulador DE0-CV $end\n$timescale 1ns $end\n$scope module simulador $end\n`;
+      for (const v of vars) out += `$var wire ${v.it.width} ${v.id} ${v.w.name.replace(/[\s[\]]/g, '_')} $end\n`;
+      out += '$upscope $end\n$enddefinitions $end\n';
+      let prev = [];
+      for (let i = 0; i < n; i++) {
+        const cur = vars.map(v => val(v, i));
+        const ch = cur.filter((c, k) => c !== prev[k]);
+        if (i === 0) out += `#${first * 20}\n$dumpvars\n${cur.join('\n')}\n$end\n`;
+        else if (ch.length) out += `#${(first + i) * 20}\n${ch.join('\n')}\n`;
+        prev = cur;
+      }
+      return out + `#${(first + n) * 20}\n`;
+    }
+    function vcdId(i) { let s = ''; do { s += String.fromCharCode(33 + (i % 94)); i = Math.floor(i / 94) - 1; } while (i >= 0); return s; }
+    $('wave-vcd').addEventListener('click', () => {
+      const text = toVcd();
+      if (!text) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      a.download = 'forma-de-onda.vcd';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    });
+
+    return { configure, update, toVcd, get watched() { return watched; }, get snapshot() { return { last, wave: lastWave }; }, add(name) { const f = findSignal(name); if (f && !watched.some(w => w.name === name)) { watched.push({ name, width: f.width, fmt: f.width === 1 ? 'bin' : 'hex' }); sendWatch(); renderList(); } return !!f; } };
   }
 
   window.DE0Signals = { createSignals, fmtValue };

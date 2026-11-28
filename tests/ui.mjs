@@ -202,7 +202,18 @@ try {
   ok(snap.cur === '0x00000A', `valor atual na tabela: div = ${snap.cur}`);
   const cursor = await p.eval(`(() => { const c = document.getElementById('wave'); const r = c.getBoundingClientRect(); c.dispatchEvent(new PointerEvent('pointermove', { clientX: r.right - 3, clientY: r.top + 30, bubbles: true })); return document.getElementById('wave-cursor').textContent; })()`);
   ok(/^Ciclo 10: div = 0x00000A · cnt = 0x0000$/.test(cursor), `cursor na forma de onda: "${cursor}"`);
+  const vcd = await p.eval(`DE0App.signals.toVcd()`);
+  ok(/\$timescale 1ns \$end/.test(vcd) && /\$var wire 24 ! div \$end/.test(vcd) && /#20\n\$dumpvars\nb1 !/.test(vcd) && /#200\nb1010 !/.test(vcd), 'VCD exportado com os valores e tempos certos (20 ns por ciclo)');
   await p.eval(`document.getElementById('wave-on').click()`);
+
+  console.log('• compartilhar projeto por link');
+  const shareLink = await p.eval(`(async () => { DE0App.showTab('codigo'); document.querySelector('[data-act=share]').click(); await new Promise(r => setTimeout(r, 600)); const v = document.querySelector('#share-dlg .share-link').value; document.getElementById('share-dlg').close(); DE0App.showTab('placa'); return v; })()`);
+  ok(/#p=z[A-Za-z0-9_-]+$/.test(shareLink), `link gerado (${shareLink.length} caracteres)`);
+  await p.eval(`localStorage.removeItem('de0cv.workspace')`);
+  await p.goto(shareLink.replace(/^https?:\/\/[^/]+\//, base.replace(/index\.html$/, '')));
+  await p.waitFor(`window.DE0App && DE0App.st.project && /Pronto/.test(document.getElementById('messages').innerText)`, 60000).catch(() => {});
+  const sh = await p.eval(`({ name: DE0App.st.project && DE0App.st.project.name, has: DE0App.st.project && DE0App.st.project.files.has('top.sv'), hash: location.hash, ws: JSON.parse(localStorage.getItem('de0cv.workspace') || '{}').name })`);
+  ok(sh.has && sh.hash === '' && sh.ws === sh.name, `link aberto: projeto "${sh.name}" carregado, guardado no navegador e endereço limpo`);
 
   const LAB10 = 'labs/10-riscv-multi-vga-lbsb/';
   if (existsSync(join(ROOT, LAB10 + 'riscvmulti.sv'))) {

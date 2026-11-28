@@ -520,7 +520,24 @@ endmodule
   } catch (_) { /* ignora */ }
   showRestore();
   $('btn-tour').addEventListener('click', () => DE0Tour.start());
+  // projeto compartilhado por link (#p=...)
+  async function openShared() {
+    const code = DE0Share.fromLocation();
+    if (!code) return false;
+    try {
+      const { name, files: fs } = await DE0Share.decode(code);
+      const entries = Object.entries(fs).map(([path, text]) => ({ path, text, lastModified: Date.now(), size: text.length }));
+      history.replaceState(null, '', location.pathname + location.search);
+      setProject(new DE0Project.Project(name, entries, { source: 'workspace' }));
+      saveWorkspace();
+      addMessage('info', 'Projeto aberto a partir de um link', `"${name}": ${entries.length} arquivo(s). As edições ficam guardadas neste navegador.`);
+      return true;
+    } catch (e) { status('Não foi possível abrir o projeto do link: ' + e.message, 'error'); return false; }
+  }
+  window.addEventListener('hashchange', () => { if (DE0Share.fromLocation()) openShared(); });
+  const sharedPromise = openShared();
   if (!DE0Tour.seen() && !/semguia/.test(location.href)) setTimeout(() => { if (!DE0Tour.seen()) DE0Tour.start(); }, 700);
+  void sharedPromise;
 
   if (location.protocol === 'file:') $('env-info').textContent = 'Aberto como arquivo local (file://). Tudo funciona, mas a primeira síntese precisa de internet para baixar o Yosys.';
   if (!window.showDirectoryPicker) $('btn-open-dir').title = 'Seu navegador não permite gravar na pasta; as edições ficam no navegador (use Chrome ou Edge para gravar direto na pasta).';
