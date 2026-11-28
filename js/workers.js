@@ -123,11 +123,33 @@
     }
     // sinais do esquemático (valores ao vivo nos fios)
     let swatch = null, lastSchemPost = 0;
+    /*
+     * "Reprodução" do módulo desenhado no esquemático: o módulo é compilado sozinho;
+     * entradas, registradores, memórias e saídas dos submódulos são copiados da
+     * simulação principal, e a lógica combinacional dá o valor de todos os fios.
+     */
+    let replay = null;
+    function setupReplay(m) {
+      replay = null;
+      if (!sim || !m.module) return;
+      try {
+        const readW = names => { const w = buildWatch(names); w.refresh = () => readWatchInto(w, w.cur); return w; };
+        replay = Core.makeReplay(sim, m.name, m.module, m.subPorts, m.prefix, m.wires, readW);
+        postMessage({ type: 'schemReplayOk', pokes: replay.pokes, total: replay.total });
+      } catch (e) {
+        postMessage({ type: 'schemReplayError', message: String((e && e.message) || e) });
+      }
+    }
+    function postReplay() {
+      const o = replay.read().slice();
+      postMessage({ type: 'schemVals', values: o, layout: replay.layout, cycles: total }, [o.buffer]);
+    }
     function postSchem(force) {
-      if (!swatch || !swatch.items.length) return;
+      if (!replay && (!swatch || !swatch.items.length)) return;
       const now = performance.now();
       if (!force && now - lastSchemPost < 200) return;
       lastSchemPost = now;
+      if (replay) { postReplay(); return; }
       readWatchInto(swatch, swatch.cur);
       const values = swatch.cur.slice();
       postMessage({ type: 'schem', values, items: swatch.items.map(({ name, width, off, words }) => ({ name, width, off, words })), cycles: total }, [values.buffer]);
@@ -305,7 +327,7 @@
             hasClock = !!sim.inputs.CLOCK_50;
             setupBoard();
             setupVga();
-            watch = null; wave.buf = null; swatch = null; sets.clear();
+            watch = null; wave.buf = null; swatch = null; sets.clear(); replay = null;
             const ports = {};
             for (const [k, v] of Object.entries(sim.inputs)) ports[k] = { dir: 'input', width: v.width };
             for (const [k, v] of Object.entries(sim.outputs)) ports[k] = { dir: 'output', width: v.length };
@@ -339,9 +361,14 @@
             if (m.names && m.names.length) sets.set(m.set, buildWatch(m.names)); else sets.delete(m.set);
             postSets(true);
             break;
+          case 'schemReplay':
+            setupReplay(m);
+            postSchem(true);
+            break;
           case 'schemWatch':
             if (!sim) break;
             swatch = m.names && m.names.length ? buildWatch(m.names) : null;
+            if (!m.names || !m.names.length) replay = null;
             postSchem(true);
             break;
           case 'wave':

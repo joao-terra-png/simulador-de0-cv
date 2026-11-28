@@ -1062,6 +1062,17 @@ return { S, sample };`;
       top: nameOf(topName), ctx, V, code, combCode: () => combs.map(n => n.code).join('\n'),
       init: api.init, run: api.run, half: api.half, settle: api.settle,
       setInput, inputs, outputs, signals, makeProbe, makeSampler, warnings, cycle: api.cycle,
+      // bits de estado (entrada, registrador ou leitura síncrona de memória): podem ser escritos por fora
+      isStateBit(b) { const s = bitSrc.get(b); return !!s && (s.node.kind === 'input' || s.node.kind === 'ff' || s.node.kind === 'memrd'); },
+      // escreve "words" (LSB primeiro) nos bits dados, direto no estado
+      poke(bits, wordsIn) {
+        for (let i = 0; i < bits.length; i++) {
+          const s = typeof bits[i] === 'number' ? bitSrc.get(bits[i]) : null;
+          if (!s) continue;
+          const w = s.node.base + (s.off >>> 5), m = 1 << (s.off & 31);
+          if ((wordsIn[i >>> 5] >>> (i & 31)) & 1) V[w] |= m; else V[w] &= ~m;
+        }
+      },
       memories: mems.map(m => ({ name: m.memid, width: m.W, size: m.SIZE, data: ctx.mems[m.index] })),
       // $display: formatos por id; drainPrints() devolve [{cycle, text}] desde a última chamada
       printFormats: prints.slice().sort((a, b) => a.id - b.id).map(p => p.format),
@@ -1192,6 +1203,49 @@ return { S, sample };`;
     return out;
   }
 
+  /*
+   * Reprodução de um módulo (para o esquemático): o módulo "name" do JSON sem
+   * flatten é compilado sozinho; entradas, registradores, memórias e saídas dos
+   * submódulos são copiados da simulação principal "main" (nomes com "prefix"), e
+   * a lógica combinacional dá o valor de todos os fios "wires" (listas de bits).
+   * readWatch(names) -> { cur, items } lê sinais da simulação principal.
+   */
+  function makeReplay(main, name, module, subPorts, prefix, wires, readWatch) {
+    const pre = prefix ? prefix + '.' : '';
+    const mod = { ports: Object.assign({}, module.ports), cells: {}, netnames: module.netnames, attributes: { top: 1 } };
+    const pokes = [];
+    for (const [cn, c] of Object.entries(module.cells)) {
+      const sub = subPorts[c.type];
+      if (!sub) { mod.cells[cn] = c; continue; }
+      const inst = cn.replace(/^\\/, '');
+      for (const [pn, bits] of Object.entries(c.connections)) {
+        if (sub[pn] !== 'output') continue;
+        mod.ports[`__caixa_${inst}_${pn}`] = { direction: 'input', bits };
+        pokes.push({ bits, name: pre + inst + '.' + pn });
+      }
+    }
+    const rs = compile({ modules: { [name]: mod } }, { top: name, gating: false });
+    for (const [n, nn] of Object.entries(mod.netnames)) {
+      if (nn.hide_name) continue;
+      if (!nn.bits.some(b => typeof b === 'number') || !nn.bits.every(b => typeof b !== 'number' || rs.isStateBit(b))) continue;
+      pokes.push({ bits: nn.bits, name: pre + n.replace(/^\\/, '') });
+    }
+    const w = readWatch(Array.from(new Set(pokes.map(p => p.name))));
+    const byName = new Map(w.items.map(it => [it.name, it]));
+    const live = pokes.filter(p => byName.has(p.name)).map(p => ({ bits: p.bits, it: byName.get(p.name) }));
+    const mems = rs.memories.map(x => ({ dst: x.data, src: main.memories.find(y => y.name === pre + x.name) })).filter(p => p.src && p.src.data.length === p.dst.length);
+    const probe = rs.makeProbe(wires.map(k => k.map(b => (typeof b === 'string' && /^\d+$/.test(b) ? +b : b))));
+    return {
+      pokes: live.length, total: pokes.length, layout: probe.layout,
+      read() {
+        w.refresh();
+        for (const p of live) rs.poke(p.bits, w.cur.subarray(p.it.off, p.it.off + p.it.words));
+        for (const x of mems) x.dst.set(x.src.data);
+        return probe.read();
+      },
+    };
+  }
+
   // Script do Yosys usado no navegador e nos testes.
   // schematic: mantém a hierarquia (para desenhar o circuito módulo a módulo)
   function yosysScript({ files, top, defines, includeDirs, schematic, estimate }) {
@@ -1209,7 +1263,7 @@ return { S, sample };`;
     return [`read_verilog -sv${defs}${incs} ${files.map(q).join(' ')}`, `hierarchy -check -top ${top}`, ...flow, 'write_json out.json'].join('; ');
   }
 
-  return { compile, yosysScript, prepareSource, parseFormat, formatPrint, pnum };
+  return { compile, makeReplay, yosysScript, prepareSource, parseFormat, formatPrint, pnum };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = DE0SimCore;

@@ -25,6 +25,7 @@
   const cpu = DE0Cpu.createCpu(msg => { if (st.sim && st.loaded) st.sim.postMessage(msg); });
   const schematic = DE0Schematic.createSchematic($('schematic-host'), {
     sendWatch: names => { if (st.sim && st.loaded) st.sim.postMessage({ type: 'schemWatch', names }); },
+    sendReplay: msg => { if (st.sim && st.loaded) st.sim.postMessage(Object.assign({ type: 'schemReplay' }, msg)); },
   });
 
   // ---------------- status e mensagens ----------------
@@ -404,6 +405,9 @@ endmodule
     }
     if (m.type === 'watch') { signals.update(m); return; }
     if (m.type === 'schem') { schematic.update(m); return; }
+    if (m.type === 'schemVals') { schematic.updateReplay(m); return; }
+    if (m.type === 'schemReplayError') { schematic.replayFailed(m.message); return; }
+    if (m.type === 'schemReplayOk') return;
     if (m.type === 'console') { con.add(m.lines, m.dropped); return; }
     if (m.type === 'watchSet') { cpu.update(m); return; }
     if (m.type === 'note') { addMessage('info', 'Monitor VGA', m.text); return; }

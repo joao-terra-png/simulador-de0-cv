@@ -26,7 +26,7 @@
         </div>
         <p class="sch-legend small muted">
           <span class="lg lg-1"></span> 1 · <span class="lg lg-0"></span> 0 · <span class="lg lg-bus"></span> barramento (passe o mouse ou toque) ·
-          <span class="lg lg-na"></span> sem valor (fio interno que a síntese removeu ou renomeou). Clique num submódulo para entrar nele.
+          <span class="lg lg-na"></span> sem valor. Clique num submódulo para entrar nele.
         </p>
       </div>`;
     const q = s => host.querySelector(s);
@@ -45,7 +45,7 @@
     function show(v) {
       visible = v;
       if (v && json && dirty) render();
-      opts.sendWatch(v && q('.sch-live').checked ? watchNames() : []);
+      if (v) startLive(); else opts.sendWatch([]);
     }
 
     // ---------- trilha e submódulos ----------
@@ -163,10 +163,11 @@
       const pre = prefix();
       nets = [];
       for (const [key, els] of byKey) {
-        const r = resolve(key.split(','));
-        if (!r) { els.forEach(e => e.classList.add('sv-na')); continue; }
-        const full = pre ? `${pre}.${r.name}` : r.name;
-        nets.push({ key, els, name: full, label: r.width === r.total ? full : `${full}[${r.lo + r.width - 1}${r.width > 1 ? ':' + r.lo : ''}]`, lo: r.lo, width: r.width });
+        const bits = key.split(',');
+        const r = resolve(bits);
+        const full = r ? (pre ? `${pre}.${r.name}` : r.name) : null;
+        nets.push({ key, els, bits, name: full, named: !!r, lo: r ? r.lo : 0, width: bits.length,
+          label: r ? (r.width === r.total ? full : `${full}[${r.lo + r.width - 1}${r.width > 1 ? ':' + r.lo : ''}]`) : 'fio interno (sem nome)' });
       }
       // submódulos clicáveis
       const subs = new Map(Object.entries(mod.cells).filter(([, c]) => json.modules[c.type]).map(([n, c]) => [clean(n), clean(c.type)]));
@@ -179,7 +180,7 @@
       }
       fit();
       paint();
-      opts.sendWatch(visible && q('.sch-live').checked ? watchNames() : []);
+      startLive();
     }
 
     // bits -> nome do sinal (inteiro ou fatia contígua)
@@ -202,7 +203,27 @@
         return { name: f.name, lo: f.i, width: bits.length, total: f.total };
       };
     }
-    const watchNames = () => Array.from(new Set(nets.map(n => n.name)));
+    const watchNames = () => Array.from(new Set(nets.filter(n => n.named).map(n => n.name)));
+    // valores ao vivo: primeiro tenta a "reprodução" do módulo (todos os fios); se falhar, só os fios com nome
+    let mode = 'replay';
+    function startLive() {
+      if (!visible || !q('.sch-live').checked || !json || !nets.length) { opts.sendWatch([]); return; }
+      if (mode === 'replay' && opts.sendReplay) {
+        const subPorts = {};
+        for (const [t, m] of Object.entries(json.modules)) { subPorts[t] = {}; for (const [pn, p] of Object.entries(m.ports)) subPorts[t][pn] = p.direction; }
+        opts.sendReplay({ name: curModule(), module: json.modules[curModule()], subPorts, prefix: prefix(), wires: nets.map(n => n.bits) });
+      } else opts.sendWatch(watchNames());
+    }
+    function updateReplay(m) {
+      m.layout.forEach((l, i) => {
+        const n = nets[i];
+        if (!n) return;
+        if (l.width <= 32) n.val = l.width >= 32 ? m.values[l.off] >>> 0 : m.values[l.off] & (2 ** l.width - 1);
+        else { let b = 0n; for (let k = l.words - 1; k >= 0; k--) b = (b << 32n) | BigInt(m.values[l.off + k] >>> 0); n.val = b; }
+      });
+      paintVals();
+    }
+    function replayFailed(msg) { mode = 'names'; q('.sch-legend').dataset.modo = 'nomes'; startLive(); if (opts.onReplayError) opts.onReplayError(msg); }
 
     // ---------- valores ao vivo ----------
     function update(m) {
@@ -221,9 +242,13 @@
     }
     function paint() {
       const live = q('.sch-live').checked;
+      for (const n of nets) n.val = live && n.named ? sliceVal(n) : null;
+      paintVals();
+    }
+    function paintVals() {
+      const live = q('.sch-live').checked;
       for (const n of nets) {
-        const val = live ? sliceVal(n) : null;
-        n.val = val;
+        const val = live && n.val !== undefined ? n.val : null;
         for (const e of n.els) {
           e.classList.toggle('sv-1', val !== null && n.width === 1 && Number(val) === 1);
           e.classList.toggle('sv-0', val !== null && n.width === 1 && Number(val) === 0);
@@ -296,9 +321,9 @@
       const W = view.clientWidth / 2, H = view.clientHeight / 2;
       if (b.dataset.z === 'in') zoomAt(1.25, W, H); else if (b.dataset.z === 'out') zoomAt(1 / 1.25, W, H); else fit();
     }));
-    q('.sch-live').addEventListener('change', () => { paint(); opts.sendWatch(visible && q('.sch-live').checked ? watchNames() : []); });
+    q('.sch-live').addEventListener('change', () => { if (!q('.sch-live').checked) nets.forEach(n => { n.val = null; }); paintVals(); startLive(); });
 
-    return { setNetlist, show, update, get nets() { return nets; }, get path() { return path.slice(); }, enter, render };
+    return { setNetlist, show, update, updateReplay, replayFailed, get mode() { return mode; }, get nets() { return nets; }, get path() { return path.slice(); }, enter, render };
   }
 
   window.DE0Schematic = { createSchematic };
