@@ -98,9 +98,7 @@
     // ---------- sinais observados e forma de onda ----------
     let watch = null; // { items, probe, stride, cur }
     const wave = { on: false, depth: 512, buf: null, pos: 0, lastSent: 0 };
-    function setupWatch(names) {
-      watch = null;
-      if (!sim || !names || !names.length) { wave.buf = null; return; }
+    function buildWatch(names) {
       const sigMap = new Map(sim.signals.map(s => [s.name, s]));
       const items = [], lists = [];
       for (const nm of names) {
@@ -112,8 +110,31 @@
       }
       let stride = 0;
       for (const it of items) { it.off = stride; it.words = Math.max(1, Math.ceil(it.width / 32)); stride += it.words; }
-      watch = { items, probe: lists.length ? sim.makeProbe(lists) : null, stride, cur: new Uint32Array(Math.max(1, stride)) };
+      return { items, probe: lists.length ? sim.makeProbe(lists) : null, stride, cur: new Uint32Array(Math.max(1, stride)) };
+    }
+    function setupWatch(names) {
+      watch = null;
+      if (!sim || !names || !names.length) { wave.buf = null; return; }
+      watch = buildWatch(names);
       resetWave();
+    }
+    // sinais do esquemático (valores ao vivo nos fios)
+    let swatch = null, lastSchemPost = 0;
+    function postSchem(force) {
+      if (!swatch || !swatch.items.length) return;
+      const now = performance.now();
+      if (!force && now - lastSchemPost < 200) return;
+      lastSchemPost = now;
+      readWatchInto(swatch, swatch.cur);
+      const values = swatch.cur.slice();
+      postMessage({ type: 'schem', values, items: swatch.items.map(({ name, width, off, words }) => ({ name, width, off, words })), cycles: total }, [values.buffer]);
+    }
+    function readWatchInto(w, dst) {
+      const o = w.probe ? w.probe.read() : null;
+      for (const it of w.items) {
+        if (it.kind === 'sig') { const l = w.probe.layout[it.li]; for (let k = 0; k < it.words; k++) dst[it.off + k] = o[l.off + k]; }
+        else for (let k = 0; k < it.words; k++) dst[it.off + k] = it.mem.data[it.idx * it.words + k];
+      }
     }
     function resetWave() {
       wave.pos = 0;
@@ -206,6 +227,7 @@
       if (now - lastPost > 33) { lastPost = now; post(); }
       if (vga && now - lastVgaPost > 33) { lastVgaPost = now; postVga(false); }
       if (watch && now - lastWatchPost > 100) { lastWatchPost = now; postWatch(false); }
+      if (swatch) postSchem(false);
     }
     let lastWatchPost = 0;
     function slice() {
@@ -252,7 +274,7 @@
             hasClock = !!sim.inputs.CLOCK_50;
             setupBoard();
             setupVga();
-            watch = null; wave.buf = null;
+            watch = null; wave.buf = null; swatch = null;
             const ports = {};
             for (const [k, v] of Object.entries(sim.inputs)) ports[k] = { dir: 'input', width: v.width };
             for (const [k, v] of Object.entries(sim.outputs)) ports[k] = { dir: 'output', width: v.length };
@@ -269,7 +291,7 @@
           case 'input':
             if (!sim) break;
             sim.setInput(m.name, m.value);
-            if (!running) { sim.settle(); post(); postWatch(true); }
+            if (!running) { sim.settle(); post(); postWatch(true); postSchem(true); }
             break;
           case 'run':
             if (!sim) break;
@@ -279,25 +301,30 @@
           case 'watch':
             if (!sim) break;
             setupWatch(m.names);
-            postWatch(true);
+            postWatch(true); postSchem(true);
+            break;
+          case 'schemWatch':
+            if (!sim) break;
+            swatch = m.names && m.names.length ? buildWatch(m.names) : null;
+            postSchem(true);
             break;
           case 'wave':
             wave.on = !!m.on;
             if (m.depth) wave.depth = Math.max(16, Math.min(8192, m.depth | 0));
             resetWave();
-            postWatch(true);
+            postWatch(true); postSchem(true);
             break;
           case 'limit':
             limit = !!m.on; rtReset(); rateWin.length = 0;
             break;
           case 'pause':
-            running = false; post(); postVga(true); postWatch(true);
+            running = false; post(); postVga(true); postWatch(true); postSchem(true);
             break;
           case 'step':
             if (!sim) break;
             running = false;
             advance(m.cycles || 1);
-            post(); postVga(true); postWatch(true);
+            post(); postVga(true); postWatch(true); postSchem(true);
             break;
           case 'stepFrame': {
             // avança até o próximo pulso de VS (no máximo 4 milhões de ciclos)
@@ -306,7 +333,7 @@
             const f0 = vga.dec.state.frames;
             let left = 4000000;
             while (vga.dec.state.frames === f0 && left > 0) { advance(CHUNK); left -= CHUNK; }
-            post(); postVga(true); postWatch(true);
+            post(); postVga(true); postWatch(true); postSchem(true);
             if (vga.dec.state.frames === f0) postMessage({ type: 'note', text: 'Nenhum pulso de VS em 4 milhões de ciclos: o monitor não recebeu um quadro completo.' });
             break;
           }
@@ -314,7 +341,7 @@
             if (!sim) break;
             sim.init(); total = 0; rateWin.length = 0; cnt.fill(0); samples = 0; resetWave();
             if (vga) { vga.dec.reset(); vga.sampler.state.prev = 0; vga.sampler.state.phase = 0; vga.cycles = vga.samples = 0; }
-            post(); postVga(true); postWatch(true);
+            post(); postVga(true); postWatch(true); postSchem(true);
             break;
         }
       } catch (e) {

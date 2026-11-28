@@ -1,168 +1,144 @@
-# Simulador DE0-CV no navegador
+# Simulador DE0-CV
 
-Simulador da placa FPGA **Terasic DE0-CV** que roda inteiro no navegador, feito para as
-disciplinas de AOC e Sistemas Digitais da UFSCar. Você abre a pasta do lab (`.sv`, `.v`,
-`.hex`, `.asm`) e vê a placa funcionando — LEDs, displays de 7 segmentos, chaves, botões e
-monitor VGA — sem esperar a síntese e a gravação da FPGA a cada mudança.
+**Teste o seu lab de FPGA no navegador, sem esperar a síntese e a gravação da placa a cada mudança.**
 
-Não há servidor: a síntese é feita pelo [Yosys](https://yosyshq.net/yosys/) compilado para
-WebAssembly ([YoWASP](https://yowasp.org/)) e a simulação por um simulador próprio em
-JavaScript. **Seus arquivos não saem do seu computador**; o único download é o Yosys
-(~25 MB, só na primeira vez; depois fica no cache do navegador).
+👉 **Acesse: <https://joao-terra-png.github.io/simulador-de0-cv/>**
+
+![A placa DE0-CV simulada, com o monitor VGA](docs/img/placa.png)
+
+Simulador da placa **Terasic DE0-CV** feito para as disciplinas de Arquitetura e Organização de
+Computadores (AOC) e Sistemas Digitais da UFSCar. Você abre a pasta do lab — arquivos `.sv`,
+`.v`, `.hex`, `.asm` — e vê a placa funcionando: LEDs, displays de 7 segmentos, chaves,
+botões e monitor VGA. Também dá para editar os arquivos e ver o circuito gerado.
+
+## Por quê
+
+No Quartus, cada teste na placa exige sintetizar, fazer o *place & route* e gravar a FPGA:
+minutos para descobrir que um fio estava trocado. E nem sempre a placa está à mão. Aqui o
+ciclo é de segundos — salvou o arquivo, a simulação já está rodando — e funciona em qualquer
+computador (ou celular) com um navegador.
+
+Tudo roda **no seu navegador**: não há servidor e **seus arquivos não saem do seu
+computador**. A síntese é feita pelo [Yosys](https://yosyshq.net/yosys/), a mesma ferramenta
+de código aberto usada em projetos profissionais.
+
+## O que dá para fazer
+
+- **Ver a placa funcionando**: LEDs, displays, chaves e botões (com mouse, toque ou teclado) e
+  um monitor VGA 640x480.
+- **Editar os arquivos** no próprio site (aba *Código*), com cores, números de linha e as
+  linhas com erro marcadas. Clique numa mensagem de erro para ir direto à linha.
+- **Ver o circuito** gerado a partir do Verilog (aba *Circuito*), com os fios coloridos pelo
+  valor durante a simulação e a hierarquia navegável (clique num submódulo para entrar nele).
+- **Acompanhar sinais internos** — inclusive os registradores do RISC-V — com valor atual e
+  forma de onda dos últimos ciclos.
+- **Montar o programa do RISC-V**: se a pasta tiver `riscv.asm`, o `riscv.hex` é gerado no
+  próprio navegador.
+- **Controlar o tempo**: rodar, pausar, avançar 1 ciclo, 1 quadro VGA ou N ciclos, e reiniciar.
+
+| Código | Circuito |
+|---|---|
+| ![Editor de código](docs/img/codigo.png) | ![Circuito com valores ao vivo](docs/img/circuito.png) |
 
 ## Como usar
 
-1. Abra o site (veja [Publicar no GitHub Pages](#publicar-no-github-pages)) ou o arquivo
-   `index.html` direto do disco.
-2. Clique em **Abrir pasta do lab** (ou arraste a pasta para a página). Também há exemplos
-   prontos: contador nos LEDs/HEX e um gerador VGA.
-3. O simulador escolhe o módulo **top** (padrão: `top`), ignora testbenches (arquivos com
-   `testbench`/`tb` no nome ou módulos sem portas), sintetiza e começa a rodar.
-4. No **Chrome** ou **Edge**, a pasta fica sendo observada: ao salvar um arquivo no VS Code a
-   síntese roda de novo sozinha. Em outros navegadores, reabra a pasta depois de editar.
+1. Abra o site (ou o arquivo `index.html` baixado deste repositório).
+2. Clique em **Abrir pasta do lab** (ou arraste a pasta para a página). Sem lab à mão? Use
+   **Abrir exemplo** ou comece do zero com **Novo projeto**.
+3. O simulador escolhe o módulo **top** (padrão: `top`), ignora testbenches, sintetiza e
+   começa a rodar. Erros aparecem em **Mensagens**, com o arquivo, a linha e uma dica do que
+   trocar.
+4. Mexa nas chaves e botões, edite os arquivos na aba **Código** (Ctrl+S salva e sintetiza de
+   novo) e veja o circuito na aba **Circuito**.
+
+**Onde ficam as suas edições?**
+
+- No **Chrome** ou **Edge**, com *Abrir pasta do lab*, os arquivos são gravados direto na pasta
+  do seu computador. A pasta também é observada: ao salvar no VS Code, a síntese roda sozinha.
+- Nos outros casos (exemplos, Novo projeto, Firefox, celular), as edições ficam guardadas
+  **neste navegador**. Use **Baixar .zip** na aba Código para levar os arquivos.
 
 ### A placa
 
-As portas do módulo top são ligadas pelo **nome**, iguais ao `labs/DE0_CV.qsf`:
+As portas do módulo top são ligadas pelo **nome**, iguais ao `DE0_CV.qsf` dos labs. Portas que
+não existirem no seu top simplesmente não aparecem.
 
 | Porta | Na tela |
 |---|---|
-| `CLOCK_50` | clock de 50 MHz (veja a velocidade real abaixo) |
-| `SW[9:0]` | chaves; clique ou use as teclas <kbd>0</kbd>–<kbd>9</kbd> |
-| `KEY[3:0]` | botões **ativos em 0**; segure com o mouse/toque ou as teclas <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> (KEY3…KEY0). Shift+clique trava o botão apertado |
+| `CLOCK_50` | clock de 50 MHz |
+| `SW[9:0]` | chaves: clique ou teclas <kbd>0</kbd>–<kbd>9</kbd> |
+| `KEY[3:0]` | botões **ativos em 0**: segure com o mouse/toque ou as teclas <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> (KEY3…KEY0); Shift+clique trava apertado |
 | `LEDR[9:0]` | LEDs vermelhos (o brilho mostra quanto tempo ficaram acesos) |
 | `HEX0`…`HEX5` | displays de 7 segmentos **ativos em 0**, ordem `gfedcba` |
 | `VGA_R`, `VGA_G`, `VGA_B`, `VGA_HS`, `VGA_VS` | monitor VGA 640x480 |
 
-Portas que não existirem no seu top simplesmente não aparecem.
+O **monitor VGA** segue os sincronismos (a polaridade é detectada), amostra as cores na subida
+do clock de pixel (`VGA_CLK`, `vga_clk`, `clk25`…) ou a 25 MHz, e mostra **Sem sinal** quando
+não há sincronismo — como um monitor de verdade.
 
-**Monitor VGA**: segue `VGA_HS`/`VGA_VS` (a polaridade é detectada), amostra R/G/B na subida
-do clock de pixel — porta `VGA_CLK` ou um sinal chamado `vga_clk`, `clk25`, `pixel_clk`… —
-ou a 25 MHz se não houver, e mostra **Sem sinal** quando não há sincronismo. A legenda mostra
-o modo detectado (ex.: total 800x525), a frequência em tempo simulado e as polaridades.
+Atalhos: <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F</kbd> avança 1 quadro VGA.
 
-### Controles
+### Sinais e forma de onda
 
-- **Rodar/Pausar** (<kbd>Espaço</kbd>), **Passo: 1 ciclo** (<kbd>.</kbd>), **Passo: 1 quadro
-  VGA** (<kbd>F</kbd>), **Avançar** N ciclos e **Reiniciar** (volta ao estado inicial, como
-  gravar a FPGA de novo).
-- **Velocidade**: "Tempo real" limita a 50 MHz (um contador de 1 s leva 1 s); "Velocidade
-  máxima" roda o mais rápido possível.
-- O indicador mostra a frequência simulada de verdade, por exemplo
-  `10,7 MHz = 21,3% do tempo real`.
+![Painel de sinais com forma de onda](docs/img/sinais.png)
 
-### Painel de sinais
+Em **Sinais internos e forma de onda** (aba Placa), procure qualquer sinal do projeto — por
+exemplo `cpu.PC` ou `cpu.state` — e também palavras de memórias, como `cpu.RegisterBank[10]`
+(o registrador `a0`). Marque **Gravar forma de onda** para ver os últimos ciclos e passe o
+mouse para ler os valores de cada ciclo.
 
-Em **Sinais internos e forma de onda**, procure qualquer sinal do projeto (ex.: `cpu.PC`,
-`cpu.state`, `gpu.CounterX`) e também palavras de memórias — por exemplo
-`cpu.RegisterBank[10]` para ver o registrador `a0` do RISC-V. A tabela mostra o valor atual
-(hex, decimal, com sinal ou binário). Marque **Gravar forma de onda** para ver os últimos 64 a
-4.096 ciclos do `CLOCK_50`; passe o mouse (ou toque) para ver os valores de cada ciclo.
-Gravar deixa a simulação mais lenta.
+### Labs do RISC-V
 
-### Labs do RISC-V (`.asm` → `.hex`)
-
-Se a pasta tiver `riscv.asm` e um `$readmemh("riscv.hex", …)`, o simulador:
-
-- monta o `riscv.asm` no navegador quando o `riscv.hex` não existe ou é mais velho que o `.asm`;
-- usa o `riscv.hex` da pasta quando ele está atualizado (avisa se for diferente e mais novo);
-- lê as origens de `.text` e `.data` do `riscv.ld` da pasta.
-
-O montador RV32I é o do *Simulador VGA RISC-V* (validado byte a byte contra o
-`riscv64-unknown-elf-as`), sem mudanças. Em **Programa (.asm)** você pode carregar outro
-programa, como `examples/snake.asm`, e baixar o `.hex` gerado.
+Se a pasta tiver `riscv.asm` e o código usar `$readmemh("riscv.hex", …)`, o simulador monta o
+programa quando o `riscv.hex` não existe ou está mais velho que o `.asm`, usando as origens de
+`.text` e `.data` do `riscv.ld` da pasta. Em **Programa (.asm)** você pode trocar de programa
+(por exemplo `examples/snake.asm`) e baixar o `.hex` gerado. O montador é o do *Simulador VGA
+RISC-V* da disciplina, validado byte a byte contra o montador do GNU.
 
 ## O que é simulado e o que não é
 
-**Simulado**: a lógica do seu design depois da síntese pelo Yosys (o mesmo circuito que vai
-para a placa, sem otimizações de tecnologia), ciclo a ciclo: lógica combinacional,
-registradores com reset síncrono/assíncrono e enable, latches, memórias com `$readmemh`,
-`$readmemb` e valores iniciais, vários domínios de clock — inclusive clocks derivados como
-`VGA_CLK <= ~VGA_CLK` ou `clk = counter[N]` — e bordas de descida.
+O simulador executa o **mesmo circuito que o Yosys sintetiza**, ciclo a ciclo: lógica
+combinacional, registradores com reset e enable, memórias com `$readmemh`/`$readmemb`, vários
+clocks — inclusive derivados, como `VGA_CLK <= ~VGA_CLK` ou `clk = contador[N]` — e bordas de
+descida. Ele é comparado ciclo a ciclo com o Icarus Verilog em testes automáticos (exemplos,
+circuitos de teste e o processador RISC-V do lab 10).
 
-**Não simulado**:
+Não é simulado:
 
-- **Tempos e atrasos reais**: não há setup/hold, glitches nem atrasos de propagação. Se o
-  design funciona aqui mas falha na placa, desconfie de temporização (veja o relatório do
-  TimeQuest no Quartus).
-- **Primitivas e IPs da Intel**: PLLs (`altpll`, IP *PLL*), `altsyncram`, `lpm_*`, FIFOs do
-  Quartus etc. Para simular, coloque um modelo simples dentro de `` `ifdef SIM `` (o simulador
-  define `SIM` por padrão), por exemplo um divisor de clock no lugar do PLL.
-- **Valores X e Z**: a simulação tem 2 estados. Registradores sem valor inicial começam em
-  **0**, como na FPGA (o iverilog mostraria X). Saídas em alta impedância viram 0.
-- **Portas `inout`/tristate** e escrita assíncrona em memórias.
-- **Chamadas de simulação**: `$display` é ignorado; `$finish`, `$stop`, `$writememh`,
-  `$fwrite` e parecidas são ignoradas (o Quartus também as ignora) e o simulador avisa.
-- **Velocidade de 50 MHz**: designs pequenos chegam a 50 MHz (tempo real), um SoC RISC-V com
-  VGA fica perto de 10 MHz (~20% do tempo real, ~13 quadros VGA por segundo). Use **Passo: 1
-  quadro VGA** e a velocidade máxima quando precisar.
+- **Tempos reais**: não há atrasos, *setup/hold* nem *glitches*. Se funciona aqui e falha na
+  placa, desconfie de temporização.
+- **IPs da Intel**: PLLs, `altsyncram`, `lpm_*` etc. só existem no Quartus. Coloque um modelo
+  simples dentro de `` `ifdef SIM `` (o simulador define `SIM`), como um divisor de clock no
+  lugar do PLL.
+- **Valores X e Z**: registradores sem valor inicial começam em 0, como na FPGA.
+- **50 MHz de verdade**: projetos pequenos chegam ao tempo real; um processador RISC-V com VGA
+  roda a cerca de 10 MHz (~20% do tempo real). Use os botões de passo quando precisar.
+- **Chamadas de simulação** como `$display`, `$finish` e `$writememh` são ignoradas (o
+  Quartus também as ignora).
 
-**SystemVerilog**: vale o que o Yosys aceita. Funcionam `logic`, `always_ff`,
-`always_comb`, `enum`, `typedef`, `struct packed`, `unique case`, `for (int i…)`, `i++` e
-`pacote::NOME`. Não funcionam (o simulador explica o que trocar ao encontrar):
+O SystemVerilog aceito é o do Yosys: `logic`, `always_ff`, `always_comb`, `enum`, `typedef`,
+`struct packed`, `unique case` e `pacote::NOME` funcionam. Quando algo não é aceito, a
+mensagem de erro diz o que trocar:
 
 | Não aceito | Troque por |
 |---|---|
 | `import pacote::*;` | `pacote::NOME` |
 | `return` dentro de `function` | atribuir ao nome da função |
-| `struct` não empacotada, `string`, `class`, `program`, `rand` | `struct packed` ou mova para o testbench |
+| `struct` não empacotada, `string`, `class` | `struct packed`, ou deixe no testbench |
 | `unique0 case` | `case` |
 
-## Diferenças que o simulador aponta
+## Navegadores
 
-Além de erros com **arquivo e linha**, o simulador avisa de coisas que passam no Yosys mas
-podem dar problema em outras ferramentas, como uma instância que conecta menos sinais por
-posição do que o módulo tem de portas (o iverilog recusa com *Wrong number of ports*).
+Testado no Chrome e no Edge (também em tela de celular), que têm todos os recursos. Firefox e
+Safari devem funcionar, mas sem gravar direto na pasta, e ainda não foram testados. Na
+primeira vez o site baixa o Yosys (~25 MB), que depois fica no cache do navegador.
 
-## Publicar no GitHub Pages
+## Créditos
 
-1. Crie um repositório no GitHub e envie estes arquivos (o `index.html` fica na raiz).
-2. No repositório, vá em **Settings → Pages**.
-3. Em **Build and deployment**, escolha **Source: Deploy from a branch**, **Branch: `main`**
-   e a pasta **`/ (root)`**. Clique em **Save**.
-4. Depois de um ou dois minutos o site fica em `https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`.
+- Síntese: [Yosys](https://yosyshq.net/yosys/) (ISC) via [YoWASP](https://yowasp.org/).
+- Desenho do circuito: [netlistsvg](https://github.com/nturley/netlistsvg) (MIT) e
+  [ELK](https://www.eclipse.org/elk/) (EPL-2.0).
+- Montador RV32I: *Simulador VGA RISC-V* da disciplina de AOC.
+- Labs: [menotti/aoc](https://github.com/menotti/aoc).
 
-O arquivo `.nojekyll` faz o GitHub Pages publicar os arquivos como estão. Ao publicar uma nova
-versão, troque o `?v=…` dos `<script>`/`<link>` do `index.html` (todos iguais) para que os
-navegadores não misturem arquivos novos e antigos do cache.
-
-**Sem publicar**: abrir o `index.html` direto do disco (`file://`) também funciona (testado no
-Chrome e no Edge); só a primeira síntese precisa de internet para baixar o Yosys.
-
-Navegadores: os testes automáticos usam Chrome/Edge (também em tela de celular emulada).
-Firefox e Safari devem funcionar pelo GitHub Pages, mas sem observar a pasta (eles não têm a
-File System Access API) e não foram testados.
-
-## Para quem for mexer no código
-
-Não há etapa de build: é HTML, CSS e JavaScript puro.
-
-```
-index.html, css/style.css
-sim/core.js     simulador: JSON do Yosys -> código JavaScript (roda num Web Worker)
-sim/vga.js      monitor VGA (sincronismo, polaridade, imagem)
-sim/rvasm.js    montador RV32I (cópia do Simulador VGA RISC-V) + linker script
-js/             interface: projeto/pastas, workers, placa, monitor, sinais, mensagens
-exemplos/       exemplos (js/examples.js é gerado por tools/gen-examples.mjs)
-tests/          testes automáticos (Node)
-```
-
-Testes (precisam de Node 20+, do [Icarus Verilog](https://bleyer.org/icarus/) e, para os de
-interface, de Chrome ou Edge):
-
-```
-npm install
-npm test
-```
-
-- `tests/run.mjs`: compara o simulador com o iverilog **ciclo a ciclo** (contador, decodificador
-  de 7 segmentos, geradores VGA, uma bateria de operadores/memórias/domínios de clock e os labs
-  da pasta `labs/`, incluindo o SoC do lab 10 com o processador do aluno).
-- `tests/vga.mjs`: monitor VGA pixel a pixel (polaridades, clock de pixel, sem sinal).
-- `tests/asm.mjs`: montador contra as saídas do GNU toolchain e a escolha automática do `.hex`.
-- `tests/ui.mjs`: interface num navegador headless (http, `file://`, pasta observada, celular).
-- `tests/bench.mjs`: velocidade do simulador.
-
-A pasta `labs/` (com o processador de cada aluno) e o *Simulador VGA RISC-V.html* ficam fora
-do repositório (`.gitignore`); os testes que dependem deles são pulados quando não existem.
-Depois de editar `exemplos/`, rode `node tools/gen-examples.mjs`.
+Quer modificar o simulador ou rodar os testes? Veja [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).

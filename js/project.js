@@ -13,6 +13,13 @@
   const MAX_FILES = 400;
   const DE0_PORTS = ['CLOCK_50', 'KEY', 'SW', 'LEDR', 'HEX0', 'VGA_R', 'VGA_HS'];
 
+  // caminho relativo limpo ("a/b.sv"); recusa ".." e nomes vazios
+  function normPath(p) {
+    const s = String(p || '').trim().replace(/\\/g, '/').replace(/^(\.\/|\/)+/, '').replace(/\/{2,}/g, '/');
+    if (!s || s.endsWith('/') || s.split('/').some(x => x === '..' || x === '.' || !x)) throw new Error('nome de arquivo inválido');
+    if (/[<>:"|?*\u0000-\u001f]/.test(s)) throw new Error('o nome não pode ter < > : " | ? *');
+    return s;
+  }
   const isTestbenchName = name => /test_?bench|(^|[^a-z0-9])tb([^a-z0-9]|$)|^tb_|_tb\.s?v$/i.test(name.replace(/^.*\//, ''));
   const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
 
@@ -106,6 +113,64 @@
     // instâncias com número errado de conexões por posição (só nas fontes usadas)
     instanceIssues() { return checkInstances(this.sources.map(p => [p, this.files.get(p).text]), this.modules.filter(m => !m.testbench)); }
     texts() { const o = {}; for (const [p, e] of this.files) o[p] = e.text; return o; }
+
+    // ---------- edição de arquivos ----------
+    // 'disk': grava na pasta (Chrome/Edge); 'memory': só no navegador
+    get persist() { return this.dirHandle ? 'disk' : 'memory'; }
+    async ensureWritable() {
+      if (!this.dirHandle) return false;
+      const opt = { mode: 'readwrite' };
+      if ((await this.dirHandle.queryPermission(opt)) === 'granted') return true;
+      return (await this.dirHandle.requestPermission(opt)) === 'granted';
+    }
+    async dirOf(path, create) {
+      let d = this.dirHandle;
+      for (const part of path.split('/').slice(0, -1)) d = await d.getDirectoryHandle(part, { create });
+      return d;
+    }
+    async writeFile(path, text) {
+      path = normPath(path);
+      this.busy = true;
+      this.writeSeq = (this.writeSeq || 0) + 1;
+      try {
+        if (this.dirHandle) {
+          if (!(await this.ensureWritable())) throw new Error('o navegador não deu permissão para gravar na pasta');
+          const h = await (await this.dirOf(path, true)).getFileHandle(path.split('/').pop(), { create: true });
+          const w = await h.createWritable();
+          await w.write(text);
+          await w.close();
+          const f = await h.getFile();
+          this.files.set(path, { path, text, lastModified: f.lastModified, size: f.size, handle: h });
+        } else {
+          this.files.set(path, { path, text, lastModified: Date.now(), size: text.length });
+          this.modified = true;
+        }
+        this.analyze();
+      } finally { this.busy = false; this.writeSeq++; }
+    }
+    async deleteFile(path) {
+      this.busy = true;
+      this.writeSeq = (this.writeSeq || 0) + 1;
+      try {
+        if (this.dirHandle) {
+          if (!(await this.ensureWritable())) throw new Error('o navegador não deu permissão para alterar a pasta');
+          await (await this.dirOf(path, false)).removeEntry(path.split('/').pop());
+        } else this.modified = true;
+        this.files.delete(path);
+        this.analyze();
+      } finally { this.busy = false; this.writeSeq++; }
+    }
+    async renameFile(from, to) {
+      to = normPath(to);
+      if (this.files.has(to)) throw new Error(`já existe um arquivo chamado ${to}`);
+      const e = this.files.get(from);
+      await this.writeFile(to, e.text);
+      await this.deleteFile(from);
+    }
+    zip() {
+      return window.DE0Zip.makeZip(Array.from(this.files.values()).sort((a, b) => a.path.localeCompare(b.path))
+        .map(e => ({ path: e.path, data: e.text, date: e.lastModified ? new Date(e.lastModified) : new Date() })));
+    }
 
     analyze() {
       this.modules = [];
@@ -236,22 +301,28 @@
       if (!this.dirHandle) return () => {};
       let busy = false, stopped = false;
       const tick = async () => {
-        if (busy || stopped) return;
+        if (busy || stopped || this.busy) return;
         busy = true;
         try {
+          const seq0 = this.writeSeq;
           const fresh = await walkHandle(this.dirHandle, true);
+          const texts = new Map();
+          for (const f of fresh) {
+            const old = this.files.get(f.path);
+            if (!old || old.lastModified !== f.lastModified || old.size !== f.size) texts.set(f.path, await f.file.text());
+          }
+          // se o próprio simulador gravou algo enquanto a pasta era lida, descarta esta leitura
+          if (this.busy || this.writeSeq !== seq0 || stopped) return;
           const changed = [];
           const seen = new Set();
           for (const f of fresh) {
             seen.add(f.path);
-            const old = this.files.get(f.path);
-            if (!old || old.lastModified !== f.lastModified || old.size !== f.size) {
-              f.text = await f.file.text();
-              delete f.file;
-              if (looksBinary(f.text)) continue;
-              this.files.set(f.path, f);
-              changed.push(f.path);
-            }
+            if (!texts.has(f.path)) continue;
+            f.text = texts.get(f.path);
+            delete f.file;
+            if (looksBinary(f.text)) continue;
+            this.files.set(f.path, f);
+            changed.push(f.path);
           }
           for (const p of Array.from(this.files.keys())) if (!seen.has(p)) { this.files.delete(p); changed.push(p); }
           if (changed.length && !stopped) { this.analyze(); onChange(changed); }
@@ -343,5 +414,5 @@
     return new Project(ex.title || key, entries, { source: 'example' });
   }
 
-  window.DE0Project = { Project, checkInstances, portNames, fromDirectoryHandle, fromFileList, fromDataTransfer, fromExample, scanModules, parseQsf, isTestbenchName };
+  window.DE0Project = { Project, checkInstances, portNames, normPath, fromDirectoryHandle, fromFileList, fromDataTransfer, fromExample, scanModules, parseQsf, isTestbenchName };
 })();

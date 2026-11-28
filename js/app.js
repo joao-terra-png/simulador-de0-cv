@@ -1,20 +1,28 @@
-/* Interface principal: liga projeto, síntese (Yosys), simulação e placa. */
+/* Interface principal: liga projeto, editor, síntese (Yosys), simulação, placa e circuito. */
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
   const Core = DE0SimCore();
   const Asm = DE0RvAsm();
   const fmt = (n, d) => n.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const WORKSPACE = 'de0cv.workspace';
 
   const st = {
     project: null, synth: null, sim: null, synthId: 0, synthBusy: false, synthAgain: false,
     loaded: false, running: false, hasClock: false, wantRun: true, stopWatch: null, lastTexts: null, top: null,
+    tab: 'placa', markers: [], lastPlan: null, okPlanId: 0, schemFor: -1, schemSeq: 0, schemPending: false,
   };
 
   const monitor = DE0Monitor.createMonitor($('monitor-host'));
   const signals = DE0Signals.createSignals($('signals-host'), msg => { if (st.sim && st.loaded) st.sim.postMessage(msg); });
   const board = DE0Board.createBoard($('placa'), {
     onInput: (name, value) => { if (st.sim && st.loaded) st.sim.postMessage({ type: 'input', name, value }); },
+  });
+  const files = DE0Files.createFiles($('files-host'), {
+    onSaved: () => { if (!st.project) return; fillTop(); fillPrograms(); renderFiles(); saveWorkspace(); synthesize(); },
+  });
+  const schematic = DE0Schematic.createSchematic($('schematic-host'), {
+    sendWatch: names => { if (st.sim && st.loaded) st.sim.postMessage({ type: 'schemWatch', names }); },
   });
 
   // ---------------- status e mensagens ----------------
@@ -27,8 +35,16 @@
   function addMessage(level, title, body, extra) {
     const box = document.createElement('div');
     box.className = 'msg ' + level;
-    const h = document.createElement('div');
-    h.className = 'msg-title';
+    let h;
+    if (extra && extra.goto && st.project && st.project.files.has(extra.goto.file)) {
+      // título clicável: abre o arquivo na linha do erro
+      h = document.createElement('button');
+      h.type = 'button';
+      h.className = 'msg-title msg-goto';
+      h.title = 'Abrir no editor';
+      h.addEventListener('click', () => openAt(extra.goto.file, extra.goto.line));
+    } else h = document.createElement('div');
+    if (!h.className) h.className = 'msg-title';
     h.textContent = title;
     box.appendChild(h);
     if (body) { const p = document.createElement('div'); p.className = 'msg-body'; p.textContent = body; box.appendChild(p); }
@@ -44,9 +60,41 @@
     for (const e of items) {
       if (n++ >= max) { addMessage('info', `… e mais ${items.length - max} mensagem(ns).`); break; }
       const where = e.file ? `${e.file}:${e.line}` : 'Yosys';
-      addMessage(e.level, `${e.level === 'error' ? 'Erro' : 'Aviso'} em ${where}`, e.msg, { code: e.src != null ? `${e.line} | ${e.src.trim()}` : null, hint: e.hint });
+      addMessage(e.level, `${e.level === 'error' ? 'Erro' : 'Aviso'} em ${where}`, e.msg,
+        { code: e.src != null ? `${e.line} | ${e.src.trim()}` : null, hint: e.hint, goto: e.file ? { file: e.file, line: e.line } : null });
     }
   }
+  function openAt(file, line) {
+    showTab('codigo');
+    files.open(file, line);
+  }
+
+  // ---------------- abas ----------------
+  const TABS = ['placa', 'codigo', 'circuito'];
+  function showTab(name, focus) {
+    st.tab = name;
+    for (const t of TABS) {
+      const tab = $('tab-' + t), view = $('view-' + t), on = t === name;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      view.hidden = !on;
+    }
+    if (focus) $('tab-' + name).focus();
+    if (name === 'codigo' && st.project && !files.current) { const f = st.project.files.has('top.sv') ? 'top.sv' : st.project.sources[0]; if (f) files.open(f, 0, false); }
+    schematic.show(name === 'circuito');
+    if (name === 'circuito') requestSchematic();
+  }
+  TABS.forEach((t, i) => {
+    const b = $('tab-' + t);
+    b.addEventListener('click', () => showTab(t));
+    b.addEventListener('keydown', e => {
+      let j = null;
+      if (e.key === 'ArrowRight') j = (i + 1) % TABS.length;
+      else if (e.key === 'ArrowLeft') j = (i + TABS.length - 1) % TABS.length;
+      else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = TABS.length - 1;
+      if (j !== null) { e.preventDefault(); showTab(TABS[j], true); }
+    });
+  });
 
   // ---------------- workers ----------------
   function ensureWorkers() {
@@ -66,23 +114,29 @@
   function setProject(p) {
     if (st.stopWatch) { st.stopWatch(); st.stopWatch = null; }
     st.project = p;
+    st.markers = [];
+    st.schemFor = -1;
     fillTop();
     fillPrograms();
     renderFiles();
+    files.setProject(p);
     $('btn-synth').disabled = false;
-    $('proj-name').textContent = p.name ? `Pasta: ${p.name}` : '';
+    $('proj-name').textContent = p.name ? `Projeto: ${p.name}` : '';
     if (p.canWatch) {
-      $('watch-info').textContent = 'Observando a pasta: ao salvar um arquivo, a síntese roda de novo sozinha.';
+      $('watch-info').textContent = 'Observando a pasta: ao salvar um arquivo (aqui ou no VS Code), a síntese roda de novo sozinha.';
       st.stopWatch = p.watch((changed, err) => {
         if (err) { $('watch-info').textContent = 'Parei de observar a pasta (permissão perdida?). Abra a pasta de novo.'; if (st.stopWatch) st.stopWatch(); return; }
         fillTop(); fillPrograms(); renderFiles();
+        files.externalChange(changed);
         status(`Arquivo alterado: ${changed.slice(0, 3).join(', ')}${changed.length > 3 ? '…' : ''}. Sintetizando de novo…`);
         synthesize();
       });
     } else if (p.source === 'example') {
-      $('watch-info').textContent = 'Exemplo embutido. Para usar seus arquivos, abra a pasta do lab.';
+      $('watch-info').textContent = 'Exemplo embutido: edite à vontade na aba Código (as alterações ficam neste navegador).';
+    } else if (p.source === 'workspace') {
+      $('watch-info').textContent = 'Projeto guardado neste navegador. Use "Baixar .zip" na aba Código para levar os arquivos.';
     } else {
-      $('watch-info').textContent = 'Para ressintetizar automaticamente ao salvar, use o botão "Abrir pasta do lab" no Chrome ou Edge. Aqui, reabra a pasta depois de editar.';
+      $('watch-info').textContent = 'As edições ficam neste navegador. Para gravar direto na pasta e ressintetizar ao salvar no VS Code, use "Abrir pasta do lab" no Chrome ou Edge.';
     }
     synthesize();
   }
@@ -118,7 +172,8 @@
     const box = addMessage(prog.level === 'error' ? 'error' : prog.level === 'warning' ? 'warning' : prog.level === 'ok' ? 'ok' : 'info', 'Programa', prog.note);
     for (const e of (prog.errors || []).slice(0, 10)) {
       const lines = (st.project.files.get(prog.asm) || { text: '' }).text.split(/\r?\n/);
-      addMessage('error', e.line ? `Erro em ${prog.asm}:${e.line}` : `Erro em ${prog.asm}`, e.msg, { code: e.line ? `${e.line} | ${(lines[e.line - 1] || '').trim()}` : null });
+      addMessage('error', e.line ? `Erro em ${prog.asm}:${e.line}` : `Erro em ${prog.asm}`, e.msg,
+        { code: e.line ? `${e.line} | ${(lines[e.line - 1] || '').trim()}` : null, goto: e.line ? { file: prog.asm, line: e.line } : null });
     }
     if (prog.hex) {
       const a = document.createElement('a');
@@ -131,23 +186,52 @@
   }
 
   function renderFiles() {
-    const p = st.project, ul = $('file-list');
-    ul.innerHTML = '';
-    const srcSet = new Set(p.sources);
-    const paths = Array.from(p.files.keys()).sort();
-    $('file-count').textContent = String(paths.length);
-    for (const path of paths) {
-      const li = document.createElement('li');
-      let tag = '';
-      if (p.testbenchFiles.has(path)) tag = 'ignorado (testbench)';
-      else if (/\.s?v$/i.test(path)) tag = srcSet.has(path) ? 'fonte' : 'fora do .qsf';
-      else if (/\.(hex|mem|mif|txt|dat|coe)$/i.test(path)) tag = 'dados';
-      li.innerHTML = '';
-      const c = document.createElement('code'); c.textContent = path; li.appendChild(c);
-      if (tag) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = tag; li.appendChild(s); }
-      ul.appendChild(li);
-    }
-    $('qsf-info').textContent = p.usingQsfList ? `Usando a lista de arquivos de ${p.qsf.path}.` : '';
+    const p = st.project;
+    $('qsf-info').textContent = p && p.usingQsfList ? `Usando a lista de arquivos de ${p.qsf.path}.` : '';
+    files.refresh();
+  }
+
+  // ---------------- projeto no navegador (sem pasta) ----------------
+  function saveWorkspace() {
+    const p = st.project;
+    if (!p || p.persist !== 'memory') return;
+    try {
+      localStorage.setItem(WORKSPACE, JSON.stringify({ name: p.name, at: Date.now(), files: p.texts() }));
+      showRestore();
+    } catch (e) { status('Não foi possível guardar o projeto neste navegador (pouco espaço). Baixe o .zip.', 'error'); }
+  }
+  function readWorkspace() { try { return JSON.parse(localStorage.getItem(WORKSPACE) || 'null'); } catch (_) { return null; } }
+  function showRestore() {
+    const w = readWorkspace(), b = $('btn-restore');
+    const same = w && st.project && st.project.persist === 'memory' && st.project.name === w.name;
+    b.hidden = !w || same;
+    if (w) b.textContent = `Continuar "${w.name}" (guardado neste navegador em ${new Date(w.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })})`;
+  }
+  function openWorkspace() {
+    const w = readWorkspace();
+    if (!w) return;
+    const entries = Object.entries(w.files).map(([path, text]) => ({ path, text, lastModified: w.at, size: text.length }));
+    setProject(new DE0Project.Project(w.name, entries, { source: 'workspace' }));
+  }
+  function newProject() {
+    const text = `// Projeto novo para a DE0-CV. As portas têm os mesmos nomes do DE0_CV.qsf;
+// apague as que não usar. KEY e HEX são ativos em 0.
+module top (
+  input  logic       CLOCK_50,
+  input  logic [3:0] KEY,      // botões
+  input  logic [9:0] SW,       // chaves
+  output logic [9:0] LEDR,     // LEDs vermelhos
+  output logic [6:0] HEX0      // display (segmentos gfedcba)
+);
+  assign LEDR = SW;                                   // cada chave acende o seu LED
+  assign HEX0 = KEY[0] ? 7'b1000000 : 7'b1111001;     // mostra 0, ou 1 com KEY0 apertado
+endmodule
+`;
+    const p = new DE0Project.Project('novo-projeto', [{ path: 'top.sv', text, lastModified: Date.now(), size: text.length }], { source: 'workspace' });
+    setProject(p);
+    saveWorkspace();
+    showTab('codigo');
+    files.open('top.sv', 11);
   }
 
   // ---------------- síntese ----------------
@@ -164,14 +248,16 @@
     if (st.synthBusy) { st.synthAgain = true; return; }
     const top = $('sel-top').value;
     clearMessages();
-    if (!top) { addMessage('error', 'Nenhum módulo encontrado', 'A pasta não tem arquivos .sv/.v com módulos (fora o testbench).'); status('Nada para sintetizar.', 'error'); return; }
-    if (!p.sources.length) { addMessage('error', 'Nenhum arquivo fonte', 'Só encontrei testbenches.'); return; }
+    st.markers = [];
+    if (!top) { addMessage('error', 'Nenhum módulo encontrado', 'O projeto não tem arquivos .sv/.v com módulos (fora o testbench). Crie um na aba Código.'); status('Nada para sintetizar.', 'error'); files.setMarkers([]); return; }
+    if (!p.sources.length) { addMessage('error', 'Nenhum arquivo fonte', 'Só encontrei testbenches.'); files.setMarkers([]); return; }
     let prog = null;
     try { prog = p.prepareProgram($('sel-prog').value, Asm); }
     catch (e) { prog = { level: 'error', note: 'Erro interno no montador: ' + e.message, errors: [] }; }
     showProgram(prog);
     st.program = prog;
-    if (prog && prog.level === 'error' && !(prog.target && p.files.has(prog.target))) { status('Erro ao montar o programa. Veja as mensagens.', 'error'); return; }
+    if (prog && prog.errors) for (const e of prog.errors) if (e.line) st.markers.push({ file: prog.asm, line: e.line, level: 'error', msg: e.msg });
+    if (prog && prog.level === 'error' && !(prog.target && p.files.has(prog.target))) { status('Erro ao montar o programa. Veja as mensagens.', 'error'); files.setMarkers(st.markers); return; }
     ensureWorkers();
     const ignored = [];
     const plan = p.buildSynth(prog, (path, text) => {
@@ -182,27 +268,50 @@
     });
     for (const w of p.instanceIssues()) {
       const lines = p.files.get(w.file).text.split(/\r?\n/);
-      addMessage('warning', `Aviso em ${w.file}:${w.line}`,
-        w.given < w.expected
-          ? `A instância "${w.instance}" conecta ${w.given} sinais por posição, mas o módulo ${w.module} tem ${w.expected} portas: ${w.missing.join(', ')} ficaram desconectadas.`
-          : `A instância "${w.instance}" conecta ${w.given} sinais por posição, mas o módulo ${w.module} só tem ${w.expected} portas.`,
-        { code: `${w.line} | ${(lines[w.line - 1] || '').trim()}`, hint: 'O Yosys (e este simulador) aceitam e deixam essas portas desconectadas; o iverilog recusa ("Wrong number of ports"). Para deixar explícito, use conexões por nome (.porta(sinal)) ou acrescente vírgulas para as portas sem uso.' });
+      const text = w.given < w.expected
+        ? `A instância "${w.instance}" conecta ${w.given} sinais por posição, mas o módulo ${w.module} tem ${w.expected} portas: ${w.missing.join(', ')} ficaram desconectadas.`
+        : `A instância "${w.instance}" conecta ${w.given} sinais por posição, mas o módulo ${w.module} só tem ${w.expected} portas.`;
+      st.markers.push({ file: w.file, line: w.line, level: 'warning', msg: text });
+      addMessage('warning', `Aviso em ${w.file}:${w.line}`, text,
+        { code: `${w.line} | ${(lines[w.line - 1] || '').trim()}`, goto: { file: w.file, line: w.line }, hint: 'O Yosys (e este simulador) aceitam e deixam essas portas desconectadas; o iverilog recusa ("Wrong number of ports"). Para deixar explícito, use conexões por nome (.porta(sinal)) ou acrescente vírgulas para as portas sem uso.' });
     }
     if (ignored.length) addMessage('info', 'Chamadas só de simulação ignoradas', `${ignored.slice(0, 8).join(', ')}${ignored.length > 8 ? '…' : ''}. O Quartus também as ignora na síntese; aqui elas não têm efeito.`);
-    const script = Core.yosysScript({ files: plan.sources, top, defines: defines(), includeDirs: plan.includeDirs });
+    const defs = defines();
+    const script = Core.yosysScript({ files: plan.sources, top, defines: defs, includeDirs: plan.includeDirs });
     st.top = top;
     st.synthBusy = true;
     st.lastTexts = p.texts();
     if (prog && prog.hex) st.lastTexts[prog.target] = prog.hex;
     st.synthId++;
+    st.pendingPlan = { id: st.synthId, tree: plan.tree, sources: plan.sources, includeDirs: plan.includeDirs, defines: defs, top };
     st.synthStart = performance.now();
     $('btn-synth').disabled = true;
     status(`Sintetizando "${top}" com o Yosys…`, 'busy');
     st.synth.postMessage({ id: st.synthId, tree: plan.tree, script });
   }
 
+  // esquemático: síntese à parte, sem achatar a hierarquia (só quando a aba Circuito é aberta)
+  function requestSchematic() {
+    if (!st.lastPlan || st.schemFor === st.lastPlan.id) return;
+    if (st.synthBusy) { st.schemPending = true; return; }
+    ensureWorkers();
+    const pl = st.lastPlan;
+    st.synthBusy = true;
+    st.schemFor = pl.id;
+    st.schemSeq++;
+    st.synth.postMessage({ id: -st.schemSeq, tree: pl.tree, script: Core.yosysScript({ files: pl.sources, top: pl.top, defines: pl.defines, includeDirs: pl.includeDirs, schematic: true }) });
+  }
+
   function onSynthMessage(ev) {
     const m = ev.data;
+    if (m.id < 0) { // resultado do esquemático
+      if (m.kind === 'status' || m.kind === 'progress') return;
+      st.synthBusy = false;
+      if (m.id === -st.schemSeq && m.kind === 'done') schematic.setNetlist(JSON.parse(m.json), st.lastPlan.top);
+      else if (m.kind === 'error') st.schemFor = -1;
+      if (st.synthAgain) { st.synthAgain = false; synthesize(); }
+      return;
+    }
     if (m.id !== st.synthId) return;
     if (m.kind === 'status') { status(m.text, 'busy'); return; }
     if (m.kind === 'progress') {
@@ -212,22 +321,26 @@
     st.synthBusy = false;
     $('btn-synth').disabled = false;
     const items = DE0Errors.parseYosysLog(m.log, st.lastTexts);
+    for (const e of items) if (e.file && e.line) st.markers.push({ file: e.file, line: e.line, level: e.level === 'error' ? 'error' : 'warning', msg: e.msg });
+    files.setMarkers(st.markers);
     if (m.kind === 'error') {
       const errs = items.filter(e => e.level === 'error');
       if (!errs.length) addMessage('error', 'A síntese falhou', m.message);
       showYosysItems(errs, 10);
       const warns = items.filter(e => e.level === 'warning');
       if (warns.length) showYosysItems(warns, 5);
-      status('Erro na síntese. Veja as mensagens.', 'error');
+      status('Erro na síntese. Veja as mensagens (clique para abrir no editor).', 'error');
       if (st.synthAgain) { st.synthAgain = false; synthesize(); }
       return;
     }
+    st.lastPlan = st.pendingPlan;
     st.synthMs = performance.now() - st.synthStart;
     st.synthWarnings = items.filter(e => e.level === 'warning');
     status('Montando o simulador…', 'busy');
     st.loaded = false;
     st.sim.postMessage({ type: 'load', json: m.json, top: st.top, inputs: board.inputValues() });
     if (st.synthAgain) { st.synthAgain = false; synthesize(); }
+    else if (st.tab === 'circuito' || st.schemPending) { st.schemPending = false; if (st.tab === 'circuito') requestSchematic(); }
   }
 
   // ---------------- simulação ----------------
@@ -245,6 +358,7 @@
       return;
     }
     if (m.type === 'watch') { signals.update(m); return; }
+    if (m.type === 'schem') { schematic.update(m); return; }
     if (m.type === 'note') { addMessage('info', 'Monitor VGA', m.text); return; }
     if (m.type === 'loaded') {
       st.loaded = true;
@@ -255,6 +369,7 @@
       st.ports = m.ports;
       board.configure(m.ports, m.groups);
       signals.configure(m.signals, m.memories, `de0cv.watch.${st.project ? st.project.name : ''}.${st.top}`);
+      schematic.show(st.tab === 'circuito');
       const s = m.stats;
       const doms = s.domains.map(d => `${d.clock} (${d.edge})`).join(', ') || 'nenhum';
       addMessage('ok', `Pronto: "${st.top}" sintetizado em ${fmt(st.synthMs / 1000, 1)} s`,
@@ -312,15 +427,22 @@
   function step(n) { if (st.sim && st.loaded) { st.wantRun = false; st.sim.postMessage({ type: 'step', cycles: n }); status(`Pausado (passo de ${fmt(n, 0)} ciclo${n > 1 ? 's' : ''}).`, ''); } }
 
   // ---------------- eventos ----------------
-  $('btn-open-dir').addEventListener('click', async () => {
+  // trocar de projeto com arquivos não salvos pede confirmação
+  const guard = fn => async (...a) => {
+    if (files.dirtyCount && !window.confirm(`Há ${files.dirtyCount} arquivo(s) com alterações não salvas. Abrir outro projeto e descartá-las?`)) return;
+    return fn(...a);
+  };
+  $('btn-open-dir').addEventListener('click', guard(async () => {
     if (window.showDirectoryPicker) {
       try { setProject(await DE0Project.fromDirectoryHandle(await window.showDirectoryPicker({ mode: 'read', id: 'de0cv-lab' }))); }
       catch (e) { if (e.name !== 'AbortError') { status('Não foi possível abrir a pasta: ' + e.message, 'error'); } }
     } else $('in-dir').click();
-  });
+  }));
   $('in-dir').addEventListener('change', async e => { if (e.target.files.length) setProject(await DE0Project.fromFileList(e.target.files)); e.target.value = ''; });
   $('in-files').addEventListener('change', async e => { if (e.target.files.length) setProject(await DE0Project.fromFileList(e.target.files)); e.target.value = ''; });
-  $('btn-example').addEventListener('click', () => setProject(DE0Project.fromExample($('sel-example').value)));
+  $('btn-example').addEventListener('click', guard(() => setProject(DE0Project.fromExample($('sel-example').value))));
+  $('btn-new').addEventListener('click', guard(newProject));
+  $('btn-restore').addEventListener('click', guard(openWorkspace));
   $('btn-synth').addEventListener('click', synthesize);
   $('sel-top').addEventListener('change', () => { st.top = $('sel-top').value; synthesize(); });
   $('sel-prog').addEventListener('change', () => { if (st.project) synthesize(); });
@@ -332,6 +454,7 @@
   $('btn-step-frame').addEventListener('click', stepFrame);
   $('btn-step-k').addEventListener('click', () => step(+$('sel-step').value));
   $('btn-reset').addEventListener('click', () => { if (st.sim && st.loaded) { st.sim.postMessage({ type: 'reset' }); status('Estado inicial restaurado (como ao gravar a FPGA).', ''); } });
+  window.addEventListener('beforeunload', e => { if (files.dirtyCount) { e.preventDefault(); e.returnValue = ''; } });
 
   // arrastar e soltar (na página toda)
   const drop = $('drop');
@@ -343,20 +466,21 @@
     e.preventDefault();
     dragDepth = 0; document.body.classList.remove('dragging');
     if (!e.dataTransfer) return;
+    if (files.dirtyCount && !window.confirm('Há arquivos com alterações não salvas. Abrir os arquivos soltos e descartá-las?')) return;
     try { setProject(await DE0Project.fromDataTransfer(e.dataTransfer)); }
     catch (err) { status('Não foi possível ler os arquivos soltos: ' + err.message, 'error'); }
   });
   drop.addEventListener('click', () => $('btn-open-dir').click());
   drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('btn-open-dir').click(); } });
 
-  // atalhos de teclado
+  // atalhos de teclado (não valem na aba Código nem em campos de texto)
   const typing = t => t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || st.tab === 'codigo' || (e.target && e.target.closest && e.target.closest('dialog'))) return;
     if (/^[0-9]$/.test(e.key) && !e.repeat) { board.toggleSw(+e.key); e.preventDefault(); return; }
     const k = board.keyShortcut(e.key);
     if (k >= 0) { if (!e.repeat) board.setKey(k, true); e.preventDefault(); return; }
-    if (e.key === ' ' && !(e.target && e.target.tagName === 'BUTTON')) { toggleRun(); e.preventDefault(); return; }
+    if (e.key === ' ' && !(e.target && (e.target.tagName === 'BUTTON' || e.target.getAttribute('role') === 'tab'))) { toggleRun(); e.preventDefault(); return; }
     if (e.key === '.') { step(1); e.preventDefault(); return; }
     if ((e.key === 'f' || e.key === 'F') && st.vga) { stepFrame(); e.preventDefault(); }
   });
@@ -374,15 +498,16 @@
     const s = JSON.parse(localStorage.getItem('de0cv.settings') || 'null');
     if (s) { $('chk-sim').checked = s.sim !== false; $('in-defs').value = s.defs || ''; }
   } catch (_) { /* ignora */ }
+  showRestore();
 
   if (location.protocol === 'file:') $('env-info').textContent = 'Aberto como arquivo local (file://). Tudo funciona, mas a primeira síntese precisa de internet para baixar o Yosys.';
-  if (!window.showDirectoryPicker) $('btn-open-dir').title = 'Seu navegador não permite observar a pasta; use Chrome ou Edge para ressíntese automática.';
+  if (!window.showDirectoryPicker) $('btn-open-dir').title = 'Seu navegador não permite gravar na pasta; as edições ficam no navegador (use Chrome ou Edge para gravar direto na pasta).';
 
   // Carrega arquivos de um objeto {caminho: texto} (usado nos testes automáticos da interface)
-  function loadFiles(files, name) {
-    const entries = Object.entries(files).map(([path, text]) => ({ path, text, lastModified: 0, size: text.length }));
+  function loadFiles(fs, name) {
+    const entries = Object.entries(fs).map(([path, text]) => ({ path, text, lastModified: 0, size: text.length }));
     setProject(new DE0Project.Project(name || 'teste', entries, { source: 'example' }));
   }
   async function openHandle(h) { setProject(await DE0Project.fromDirectoryHandle(h)); }
-  window.DE0App = { st, board, monitor, signals, synthesize, run, pause, step, loadFiles, openHandle }; // para depuração e testes
+  window.DE0App = { st, board, monitor, signals, files, schematic, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject }; // para depuração e testes
 })();

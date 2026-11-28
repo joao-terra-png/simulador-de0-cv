@@ -10,8 +10,9 @@ export const Vga = new Function(readFileSync(root + 'sim/vga.js', 'utf8') + '\nr
 export const Asm = new Function(readFileSync(root + 'sim/rvasm.js', 'utf8') + '\nreturn DE0RvAsm;')()();
 // js/project.js (código da interface) carregado com um "window" falso
 const fakeWindow = {};
+new Function('window', readFileSync(root + 'js/zip.js', 'utf8'))(fakeWindow);
 new Function('window', readFileSync(root + 'js/project.js', 'utf8'))(fakeWindow);
-export const Project = fakeWindow.DE0Project;
+export const Project = Object.assign({}, fakeWindow.DE0Project, { normPath: fakeWindow.DE0Project.normPath });
 // files: { caminho: texto | {text, lastModified} }
 export function loadProject(files, name = 'teste') {
   const entries = Object.entries(files).map(([path, v]) => (typeof v === 'string'

@@ -1102,16 +1102,15 @@ return { S, sample };`;
   }
 
   // Script do Yosys usado no navegador e nos testes.
-  function yosysScript({ files, top, defines, includeDirs }) {
+  // schematic: mantém a hierarquia (para desenhar o circuito módulo a módulo)
+  function yosysScript({ files, top, defines, includeDirs, schematic }) {
     const defs = (defines || []).map(d => ` -D${d}`).join('');
     const incs = (includeDirs || []).map(d => ` -I${d || '.'}`).join('');
     const q = f => (/[\s"]/.test(f) ? `"${f}"` : f);
-    return [
-      `read_verilog -sv${defs}${incs} ${files.map(q).join(' ')}`,
-      `hierarchy -check -top ${top}`,
-      'proc', 'flatten', 'opt_expr', 'opt_clean', 'opt', 'wreduce', 'memory -nomap', 'opt_clean',
-      'write_json out.json',
-    ].join('; ');
+    const flow = schematic
+      ? ['proc', 'opt', 'memory -nomap', 'opt_clean']
+      : ['proc', 'flatten', 'opt_expr', 'opt_clean', 'opt', 'wreduce', 'memory -nomap', 'opt_clean'];
+    return [`read_verilog -sv${defs}${incs} ${files.map(q).join(' ')}`, `hierarchy -check -top ${top}`, ...flow, 'write_json out.json'].join('; ');
   }
 
   return { compile, yosysScript, prepareSource, pnum };

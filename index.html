@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulador DE0-CV</title>
-<meta name="description" content="Simulador da placa FPGA DE0-CV no navegador: carregue os arquivos do lab (.sv/.v/.hex) e veja LEDs, displays, chaves, botões e VGA funcionando.">
+<meta name="description" content="Simulador da placa FPGA DE0-CV no navegador: abra os arquivos do lab (.sv/.v/.hex/.asm), edite e veja LEDs, displays, chaves, botões, VGA e o circuito funcionando.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230b4a7a'/%3E%3Cpath d='M9 6h14l2 2-2 2H9L7 8zM9 22h14l2 2-2 2H9l-2-2zM9 14h14l2 2-2 2H9l-2-2z' fill='%23ff4b4b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=0.5.3">
+<link rel="stylesheet" href="css/style.css?v=0.6.5">
 </head>
 <body>
-<a class="skip" href="#placa">Pular para a placa</a>
+<a class="skip" href="#view-placa">Pular para a placa</a>
 <header class="topbar">
   <div class="brand">
     <h1>Simulador DE0-CV</h1>
     <p class="tagline">Teste o lab no navegador antes de sintetizar e gravar a FPGA.</p>
   </div>
-  <div id="status" class="status" role="status" aria-live="polite">Abra a pasta do lab (ou o exemplo) para começar.</div>
+  <div id="status" class="status" role="status" aria-live="polite">Abra a pasta do lab (ou um exemplo) para começar.</div>
 </header>
 
 <main class="layout">
@@ -25,8 +25,9 @@
     <div class="open-row">
       <button id="btn-open-dir" type="button" class="btn primary">Abrir pasta do lab…</button>
       <label class="btn" for="in-files">Arquivos…</label>
-      <input type="file" id="in-files" class="visually-hidden" multiple accept=".sv,.v,.svh,.vh,.hex,.mem,.mif,.txt,.asm,.s,.ld,.qsf">
+      <input type="file" id="in-files" class="visually-hidden" multiple accept=".sv,.v,.svh,.vh,.hex,.mem,.mif,.txt,.asm,.s,.ld,.qsf,.bin">
       <input type="file" id="in-dir" class="visually-hidden" webkitdirectory multiple tabindex="-1" aria-hidden="true">
+      <button id="btn-new" type="button" class="btn" title="Começa um projeto vazio, guardado neste navegador">Novo projeto</button>
     </div>
     <div class="example-row">
       <label for="sel-example" class="visually-hidden">Exemplo</label>
@@ -36,9 +37,11 @@
       </select>
       <button id="btn-example" type="button" class="btn">Abrir exemplo</button>
     </div>
+    <button id="btn-restore" type="button" class="btn wide restore" hidden></button>
     <div id="drop" class="drop" role="button" tabindex="0">ou arraste a pasta do lab para esta página</div>
     <p id="proj-name" class="proj-name"></p>
     <p id="watch-info" class="muted small"></p>
+    <p id="qsf-info" class="muted small"></p>
 
     <div class="field">
       <label for="sel-top">Módulo top</label>
@@ -58,18 +61,11 @@
     </div>
     <button id="btn-synth" type="button" class="btn primary wide" disabled>Sintetizar</button>
 
-    <details class="files">
-      <summary>Arquivos (<span id="file-count">0</span>)</summary>
-      <p id="qsf-info" class="muted small"></p>
-      <ul id="file-list" class="file-list"></ul>
-    </details>
-
     <h2 id="h-msg">Mensagens</h2>
     <div id="messages" class="messages" aria-labelledby="h-msg"></div>
   </section>
 
-  <section class="panel main" aria-labelledby="h-placa">
-    <h2 id="h-placa" class="visually-hidden">Placa</h2>
+  <section class="panel main" aria-label="Simulação">
     <div class="controls" role="toolbar" aria-label="Controles da simulação">
       <button id="btn-run" type="button" class="btn primary" aria-pressed="false" disabled>▶ Rodar</button>
       <button id="btn-step" type="button" class="btn" disabled>Passo: 1 ciclo</button>
@@ -92,34 +88,54 @@
       <button id="btn-reset" type="button" class="btn" disabled title="Volta ao estado inicial, como ao gravar a FPGA de novo">↺ Reiniciar</button>
       <output id="speed" class="speed">—</output>
     </div>
-    <div class="stage">
-      <div id="monitor-host" class="monitor-host"></div>
-      <div id="placa" class="board-host" tabindex="-1"></div>
+
+    <div class="tabs" role="tablist" aria-label="Visões">
+      <button type="button" role="tab" id="tab-placa" aria-controls="view-placa" aria-selected="true">Placa</button>
+      <button type="button" role="tab" id="tab-codigo" aria-controls="view-codigo" aria-selected="false" tabindex="-1">Código</button>
+      <button type="button" role="tab" id="tab-circuito" aria-controls="view-circuito" aria-selected="false" tabindex="-1">Circuito</button>
     </div>
-    <p class="muted small shortcuts">
-      Atalhos: <kbd>0</kbd>–<kbd>9</kbd> alternam SW0–SW9 · segure <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> para KEY3 KEY2 KEY1 KEY0
-      (Shift+clique trava o botão) · <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F</kbd> avança 1 quadro VGA.
-    </p>
-    <div id="signals-host"></div>
+
+    <div id="view-placa" class="view" role="tabpanel" aria-labelledby="tab-placa" tabindex="-1">
+      <div class="stage">
+        <div id="monitor-host" class="monitor-host"></div>
+        <div id="placa" class="board-host" tabindex="-1"></div>
+      </div>
+      <p class="muted small shortcuts">
+        Atalhos: <kbd>0</kbd>–<kbd>9</kbd> alternam SW0–SW9 · segure <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> para KEY3 KEY2 KEY1 KEY0
+        (Shift+clique trava o botão) · <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F</kbd> avança 1 quadro VGA.
+      </p>
+      <div id="signals-host"></div>
+    </div>
+    <div id="view-codigo" class="view" role="tabpanel" aria-labelledby="tab-codigo" tabindex="-1" hidden>
+      <div id="files-host"></div>
+    </div>
+    <div id="view-circuito" class="view" role="tabpanel" aria-labelledby="tab-circuito" tabindex="-1" hidden>
+      <div id="schematic-host"></div>
+    </div>
     <p id="env-info" class="muted small"></p>
   </section>
 </main>
 
 <footer class="foot muted small">
-  Simulação de 2 estados, sem atrasos reais. Não simula PLLs e IPs do Quartus. Síntese feita pelo
-  <a href="https://yosyshq.net/yosys/">Yosys</a> (via <a href="https://yowasp.org/">YoWASP</a>) no seu navegador; nenhum arquivo sai do seu computador.
+  Simulação de 2 estados, sem atrasos reais. Não simula PLLs e IPs do Quartus. Síntese pelo
+  <a href="https://yosyshq.net/yosys/">Yosys</a> (via <a href="https://yowasp.org/">YoWASP</a>) e circuito pelo
+  <a href="https://github.com/nturley/netlistsvg">netlistsvg</a>, no seu navegador: seus arquivos não saem do seu computador.
 </footer>
 
-<script src="sim/core.js?v=0.5.3"></script>
-<script src="sim/vga.js?v=0.5.3"></script>
-<script src="sim/rvasm.js?v=0.5.3"></script>
-<script src="js/examples.js?v=0.5.3"></script>
-<script src="js/errors.js?v=0.5.3"></script>
-<script src="js/project.js?v=0.5.3"></script>
-<script src="js/workers.js?v=0.5.3"></script>
-<script src="js/board.js?v=0.5.3"></script>
-<script src="js/monitor.js?v=0.5.3"></script>
-<script src="js/signals.js?v=0.5.3"></script>
-<script src="js/app.js?v=0.5.3"></script>
+<script src="sim/core.js?v=0.6.5"></script>
+<script src="sim/vga.js?v=0.6.5"></script>
+<script src="sim/rvasm.js?v=0.6.5"></script>
+<script src="js/examples.js?v=0.6.5"></script>
+<script src="js/errors.js?v=0.6.5"></script>
+<script src="js/zip.js?v=0.6.5"></script>
+<script src="js/project.js?v=0.6.5"></script>
+<script src="js/workers.js?v=0.6.5"></script>
+<script src="js/board.js?v=0.6.5"></script>
+<script src="js/monitor.js?v=0.6.5"></script>
+<script src="js/signals.js?v=0.6.5"></script>
+<script src="js/editor.js?v=0.6.5"></script>
+<script src="js/files.js?v=0.6.5"></script>
+<script src="js/schematic.js?v=0.6.5"></script>
+<script src="js/app.js?v=0.6.5"></script>
 </body>
 </html>

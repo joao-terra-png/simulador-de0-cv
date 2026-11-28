@@ -5,12 +5,13 @@
   "description": "Simulador da placa DE0-CV no navegador",
   "type": "module",
   "scripts": {
-    "test": "node tests/run.mjs && node tests/asm.mjs && node tests/vga.mjs && node tests/ui.mjs",
+    "test": "node tests/run.mjs && node tests/asm.mjs && node tests/vga.mjs && node tests/files.mjs && node tests/ui.mjs",
     "test:sim": "node tests/run.mjs",
     "test:ui": "node tests/ui.mjs",
     "exemplos": "node tools/gen-examples.mjs",
     "test:vga": "node tests/vga.mjs",
-    "test:asm": "node tests/asm.mjs"
+    "test:asm": "node tests/asm.mjs",
+    "test:files": "node tests/files.mjs"
   },
   "devDependencies": {
     "@yowasp/yosys": "0.71.1284"
