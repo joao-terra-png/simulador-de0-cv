@@ -8,6 +8,7 @@ export const ROOT = root;
 export const Core = new Function(readFileSync(root + 'sim/core.js', 'utf8') + '\nreturn DE0SimCore;')()();
 export const Vga = new Function(readFileSync(root + 'sim/vga.js', 'utf8') + '\nreturn DE0Vga;')()();
 export const Asm = new Function(readFileSync(root + 'sim/rvasm.js', 'utf8') + '\nreturn DE0RvAsm;')()();
+export const Dis = new Function(readFileSync(root + 'sim/rvdis.js', 'utf8') + '\nreturn DE0RvDis;')();
 // js/project.js (código da interface) carregado com um "window" falso
 const fakeWindow = {};
 new Function('window', readFileSync(root + 'js/zip.js', 'utf8'))(fakeWindow);

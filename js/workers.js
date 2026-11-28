@@ -219,6 +219,20 @@
     let limit = true, rtT = 0, rtC = 0;
     const rtReset = () => { rtT = performance.now(); rtC = total; };
     const budget = now => (now - rtT) * 50000 - (total - rtC); // ciclos que ainda podem rodar
+    // conjuntos nomeados de sinais (ex.: painel do RISC-V), enviados 5 vezes por segundo
+    const sets = new Map();
+    let lastSetPost = 0;
+    function postSets(force) {
+      if (!sets.size) return;
+      const now = performance.now();
+      if (!force && now - lastSetPost < 200) return;
+      lastSetPost = now;
+      for (const [set, w] of sets) {
+        readWatchInto(w, w.cur);
+        const values = w.cur.slice();
+        postMessage({ type: 'watchSet', set, values, items: w.items.map(({ name, width, off, words }) => ({ name, width, off, words })), cycles: total }, [values.buffer]);
+      }
+    }
     // console do $display: junta as linhas e envia no máximo 10 vezes por segundo
     let lastConPost = 0;
     function postConsole(force) {
@@ -241,6 +255,7 @@
       if (watch && now - lastWatchPost > 100) { lastWatchPost = now; postWatch(false); }
       if (swatch) postSchem(false);
       postConsole(false);
+      postSets(false);
     }
     let lastWatchPost = 0;
     function slice() {
@@ -287,7 +302,7 @@
             hasClock = !!sim.inputs.CLOCK_50;
             setupBoard();
             setupVga();
-            watch = null; wave.buf = null; swatch = null;
+            watch = null; wave.buf = null; swatch = null; sets.clear();
             const ports = {};
             for (const [k, v] of Object.entries(sim.inputs)) ports[k] = { dir: 'input', width: v.width };
             for (const [k, v] of Object.entries(sim.outputs)) ports[k] = { dir: 'output', width: v.length };
@@ -316,6 +331,11 @@
             setupWatch(m.names);
             postWatch(true); postSchem(true);
             break;
+          case 'watchSet':
+            if (!sim) break;
+            if (m.names && m.names.length) sets.set(m.set, buildWatch(m.names)); else sets.delete(m.set);
+            postSets(true);
+            break;
           case 'schemWatch':
             if (!sim) break;
             swatch = m.names && m.names.length ? buildWatch(m.names) : null;
@@ -331,13 +351,13 @@
             limit = !!m.on; rtReset(); rateWin.length = 0;
             break;
           case 'pause':
-            running = false; post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
+            running = false; post(); postVga(true); postWatch(true); postSchem(true); postConsole(true); postSets(true);
             break;
           case 'step':
             if (!sim) break;
             running = false;
             advance(m.cycles || 1);
-            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
+            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true); postSets(true);
             break;
           case 'stepFrame': {
             // avança até o próximo pulso de VS (no máximo 4 milhões de ciclos)
@@ -346,7 +366,7 @@
             const f0 = vga.dec.state.frames;
             let left = 4000000;
             while (vga.dec.state.frames === f0 && left > 0) { advance(CHUNK); left -= CHUNK; }
-            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
+            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true); postSets(true);
             if (vga.dec.state.frames === f0) postMessage({ type: 'note', text: 'Nenhum pulso de VS em 4 milhões de ciclos: o monitor não recebeu um quadro completo.' });
             break;
           }
@@ -354,7 +374,7 @@
             if (!sim) break;
             sim.init(); total = 0; rateWin.length = 0; cnt.fill(0); samples = 0; resetWave();
             if (vga) { vga.dec.reset(); vga.sampler.state.prev = 0; vga.sampler.state.phase = 0; vga.cycles = vga.samples = 0; }
-            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
+            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true); postSets(true);
             break;
         }
       } catch (e) {

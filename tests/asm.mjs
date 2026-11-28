@@ -1,7 +1,7 @@
 // Testes do montador RV32I e do fluxo .asm -> .hex. Uso: node tests/asm.mjs
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, Asm, loadProject } from './lib/load.mjs';
+import { ROOT, Asm, Dis, loadProject } from './lib/load.mjs';
 
 let falhas = 0;
 const ok = (c, m) => { console.log(`  ${c ? '✓' : '✗'} ${m}`); if (!c) falhas++; };
@@ -73,6 +73,71 @@ if (existsSync(join(ROOT, LAB10 + 'riscv.asm'))) {
   const f6 = files(); f6['riscv.asm'] = { text: '.text\n foo t0\n', lastModified: 5000 };
   prog = loadProject(f6).prepareProgram('auto', Asm);
   ok(prog && prog.level === 'error' && prog.errors[0].line === 2, `erro de montagem: ${prog && prog.note}`);
+}
+
+console.log('• desmontador (ida e volta pelo montador)');
+{
+  const prog = `.text
+inicio:
+  add t0, t1, t2
+  sub a0, a1, a2
+  sll s0, s1, s2
+  slt t3, t4, t5
+  sltu a3, a4, a5
+  xor a6, a7, s3
+  srl s4, s5, s6
+  sra s7, s8, s9
+  or s10, s11, t6
+  and ra, sp, gp
+  addi tp, t0, -2048
+  slti t1, t2, 2047
+  sltiu t2, t3, 5
+  xori t3, t4, -1
+  ori t4, t5, 0x7f
+  andi t5, t6, 255
+  slli a0, a0, 31
+  srli a1, a1, 1
+  srai a2, a2, 7
+  lb a0, -1(sp)
+  lh a1, 2(sp)
+  lw a2, 2040(sp)
+  lbu a3, 0(a0)
+  lhu a4, -2(a0)
+  sb a0, 3(sp)
+  sh a1, -6(sp)
+  sw a2, 1024(sp)
+  beq a0, a1, inicio
+  bne a0, zero, fim
+  blt t0, t1, inicio
+  bge t0, t1, fim
+  bltu t0, t1, inicio
+  bgeu t0, t1, fim
+  jal ra, fim
+  jalr ra, 8(t0)
+  lui a0, 0xfffff
+  auipc a1, 0x12345
+  li a0, -5
+  mv a1, a0
+  nop
+  ret
+  ecall
+  ebreak
+fim:
+  j inicio
+`;
+  const r = Asm.build(prog);
+  const D = Dis();
+  const bad = [];
+  const word = (m, a) => (m[a] | m[a + 1] << 8 | m[a + 2] << 16 | m[a + 3] << 24) >>> 0;
+  for (let pc = 0; pc < r.textEnd; pc += 4) {
+    const w = word(r.mem, pc);
+    const txt = D.disasm(w, pc).text;
+    const again = Asm.build('.text\n' + txt + '\n', { text: pc, data: pc + 0x1000, mem: pc + 0x2000 });
+    const w2 = again.errors.length ? null : word(again.mem, pc);
+    if (w2 !== w) bad.push(`0x${pc.toString(16)}: ${w.toString(16)} -> "${txt}" -> ${w2 === null ? again.errors[0].msg : w2.toString(16)}`);
+  }
+  ok(r.errors.length === 0 && bad.length === 0, bad.length ? `divergências: ${bad.slice(0, 4).join(' | ')}` : `${r.textEnd / 4} instruções desmontadas e remontadas sem diferença`);
+  ok(D.disasm(0x00a00513, 0).text === 'li a0, 10' && D.disasm(0x0000006f, 0x24).text === 'j 0x24' && D.disasm(0xffffffff, 0).bad === true, 'pseudo-instruções e palavra inválida');
 }
 
 console.log(falhas ? `\n${falhas} verificação(ões) falharam.` : '\nMontador OK.');

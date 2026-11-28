@@ -231,6 +231,10 @@ try {
     await sleep(800);
     const regs = await p.eval(`[...document.querySelectorAll('#sig-rows tr')].map(t => t.querySelector('th code').textContent + '=' + t.querySelector('.sig-val').textContent).join(' ')`);
     ok(/cpu\.RegisterBank\[28\]=0xFFFFFFFF/.test(regs) && /cpu\.PC=0x00000024/.test(regs), `registradores do RISC-V no painel (${regs})`);
+    await p.eval(`(() => { const d = document.getElementById('cpu-panel'); d.open = true; d.dispatchEvent(new Event('toggle')); })()`);
+    await p.waitFor(`document.querySelector('.dis-cur')`, 10000).catch(() => {});
+    const cpuP = await p.eval(`({ hidden: document.getElementById('cpu-panel').hidden, cur: (document.querySelector('.dis-cur .dis-t') || {}).textContent, t3: [...document.querySelectorAll('.reg')].map(r => r.textContent).find(t => /^x28/.test(t)), first: (document.querySelector('.cpu-dis li .dis-t') || {}).textContent })`);
+    ok(!cpuP.hidden && cpuP.cur === 'j 0x24' && /t3ffffffff$/.test(cpuP.t3 || '') && cpuP.first === 'li a0, 0x200', `painel do RISC-V: PC em "${cpuP.cur}", ${cpuP.t3}, primeira instrução "${cpuP.first}"`);
     const mhz = await p.eval(`parseFloat(document.getElementById('speed').textContent.replace(',', '.'))`);
     ok(mhz >= 4, `lab 10 roda a ${mhz} MHz no navegador (com monitor VGA)`);
     await p.eval(`document.getElementById('sel-prog').value = 'examples/snake.asm'; document.getElementById('sel-prog').dispatchEvent(new Event('change'))`);

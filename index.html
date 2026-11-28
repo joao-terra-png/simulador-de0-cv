@@ -7,7 +7,7 @@
 <meta name="description" content="Simulador da placa FPGA DE0-CV no navegador: abra os arquivos do lab (.sv/.v/.hex/.asm), edite e veja LEDs, displays, chaves, botões, VGA e o circuito funcionando.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230b4a7a'/%3E%3Cpath d='M9 6h14l2 2-2 2H9L7 8zM9 22h14l2 2-2 2H9l-2-2zM9 14h14l2 2-2 2H9l-2-2z' fill='%23ff4b4b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=0.7.5">
+<link rel="stylesheet" href="css/style.css?v=0.8.0">
 </head>
 <body>
 <a class="skip" href="#view-placa">Pular para a placa</a>
@@ -109,6 +109,18 @@
         Atalhos: <kbd>0</kbd>–<kbd>9</kbd> alternam SW0–SW9 · segure <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> para KEY3 KEY2 KEY1 KEY0
         (Shift+clique trava o botão) · <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F</kbd> avança 1 quadro VGA.
       </p>
+      <details id="cpu-panel" class="cpu-panel" hidden>
+        <summary><h2>Processador RISC-V</h2> <span id="cpu-pc-val" class="muted small"></span></summary>
+        <div class="cpu-tools">
+          <label>PC <select id="cpu-pc"></select></label>
+          <span id="cpu-mem-field"><label>Memória de instruções <select id="cpu-mem"></select></label></span>
+          <span id="cpu-info" class="muted small"></span>
+        </div>
+        <div class="cpu-body">
+          <div><h3 class="small">Registradores</h3><div id="cpu-regs" class="cpu-regs" role="list" aria-label="Registradores"></div></div>
+          <div><h3 class="small">Programa (em volta do PC)</h3><ol id="cpu-dis" class="cpu-dis" aria-label="Instruções"></ol></div>
+        </div>
+      </details>
       <div id="signals-host"></div>
       <details id="console" class="console-panel" hidden>
         <summary><h2>Console (<code>$display</code>)</h2> <span id="console-count" class="muted small"></span></summary>
@@ -136,23 +148,25 @@
   <a href="https://github.com/nturley/netlistsvg">netlistsvg</a>, no seu navegador: seus arquivos não saem do seu computador.
 </footer>
 
-<script src="sim/core.js?v=0.7.5"></script>
-<script src="sim/vga.js?v=0.7.5"></script>
-<script src="sim/rvasm.js?v=0.7.5"></script>
-<script src="js/examples.js?v=0.7.5"></script>
-<script src="js/errors.js?v=0.7.5"></script>
-<script src="js/zip.js?v=0.7.5"></script>
-<script src="js/markdown.js?v=0.7.5"></script>
-<script src="js/project.js?v=0.7.5"></script>
-<script src="js/workers.js?v=0.7.5"></script>
-<script src="js/board.js?v=0.7.5"></script>
-<script src="js/monitor.js?v=0.7.5"></script>
-<script src="js/signals.js?v=0.7.5"></script>
-<script src="js/editor.js?v=0.7.5"></script>
-<script src="js/files.js?v=0.7.5"></script>
-<script src="js/schematic.js?v=0.7.5"></script>
-<script src="js/tour.js?v=0.7.5"></script>
-<script src="js/console.js?v=0.7.5"></script>
-<script src="js/app.js?v=0.7.5"></script>
+<script src="sim/core.js?v=0.8.0"></script>
+<script src="sim/vga.js?v=0.8.0"></script>
+<script src="sim/rvasm.js?v=0.8.0"></script>
+<script src="sim/rvdis.js?v=0.8.0"></script>
+<script src="js/examples.js?v=0.8.0"></script>
+<script src="js/errors.js?v=0.8.0"></script>
+<script src="js/zip.js?v=0.8.0"></script>
+<script src="js/markdown.js?v=0.8.0"></script>
+<script src="js/project.js?v=0.8.0"></script>
+<script src="js/workers.js?v=0.8.0"></script>
+<script src="js/board.js?v=0.8.0"></script>
+<script src="js/monitor.js?v=0.8.0"></script>
+<script src="js/signals.js?v=0.8.0"></script>
+<script src="js/editor.js?v=0.8.0"></script>
+<script src="js/files.js?v=0.8.0"></script>
+<script src="js/schematic.js?v=0.8.0"></script>
+<script src="js/tour.js?v=0.8.0"></script>
+<script src="js/console.js?v=0.8.0"></script>
+<script src="js/cpu.js?v=0.8.0"></script>
+<script src="js/app.js?v=0.8.0"></script>
 </body>
 </html>
