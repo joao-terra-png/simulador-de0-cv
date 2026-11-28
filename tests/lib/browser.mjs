@@ -1,7 +1,7 @@
 // Driver mínimo do Chrome/Edge via DevTools Protocol (sem dependências).
 // Usado só nos testes de ponta a ponta da interface.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,20 +18,29 @@ export function findBrowser() {
   return CANDIDATES.find(p => existsSync(p)) || null;
 }
 
-export async function launch({ port = 9333 + Math.floor(Math.random() * 500), args = [] } = {}) {
+export async function launch({ args = [] } = {}) {
   const exe = findBrowser();
   if (!exe) throw new Error('Chrome/Edge não encontrado (defina BROWSER=caminho)');
   const profile = mkdtempSync(join(tmpdir(), 'de0cv-browser-'));
+  // porta 0: o navegador escolhe uma porta livre e a escreve em DevToolsActivePort
+  let stderr = '';
   const proc = spawn(exe, [
-    '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-gpu', ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), ...args, 'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  proc.stderr.on('data', d => { stderr = (stderr + d).slice(-2000); });
+  let exited = null;
+  proc.on('exit', code => { exited = code; });
   let info;
-  for (let i = 0; i < 100; i++) {
-    try { info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); break; }
-    catch { await new Promise(r => setTimeout(r, 100)); }
+  const t0 = Date.now();
+  while (!info && exited === null && Date.now() - t0 < 45000) {
+    try {
+      const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/)[0].trim();
+      if (port) info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    } catch { /* ainda abrindo */ }
+    if (!info) await new Promise(r => setTimeout(r, 150));
   }
-  if (!info) { proc.kill(); throw new Error('navegador não respondeu'); }
+  if (!info) { proc.kill(); throw new Error(`navegador não respondeu (${exited !== null ? 'saiu com código ' + exited : 'tempo esgotado'})${stderr ? ': ' + stderr.trim().split(/\r?\n/).slice(-3).join(' | ') : ''}`); }
   const ws = new WebSocket(info.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0;
