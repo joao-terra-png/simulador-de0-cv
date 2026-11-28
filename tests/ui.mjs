@@ -10,7 +10,7 @@ import { ROOT } from './lib/load.mjs';
 
 if (!findBrowser()) { console.log('Chrome/Edge não encontrado: testes de interface pulados.'); process.exit(0); }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const server = createServer(async (req, res) => {
   const p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^[\\/]+/, '');
   try {
@@ -298,6 +298,15 @@ try {
   ok(keyRect.w >= 44 && keyRect.h >= 44, `botões KEY com área de toque >= 44px (${keyRect.w}x${keyRect.h})`);
   await p.send('Emulation.clearDeviceMetricsOverride');
 
+  console.log('• modo offline (service worker)');
+  ok(await p.waitFor('DE0App.st.offlineReady === true', 180000).catch(() => false), 'service worker guardou o site e as bibliotecas');
+  const libs = await p.eval(`caches.open('de0cv-libs-v1').then(c => c.keys()).then(k => k.map(r => r.url.split('/').pop()))`);
+  ok(['yosys.core.wasm', 'bundle.js', 'elk.bundled.js', 'netlistsvg.bundle.js'].every(f => libs.includes(f)), `Yosys e bibliotecas do circuito no cache (${libs.length} arquivos)`);
+  server.closeAllConnections(); await new Promise(r => server.close(r));
+  const po = await b.newPage(base + 'index.html');
+  ok(await po.eval(`!!document.getElementById('sel-example')`), 'página abre com o servidor desligado (cópia do service worker)');
+  await exampleFlow(po, 'offline');
+
   console.log('• file://');
   const pf = await b.newPage(pathToFileURL(join(ROOT, 'index.html')).href);
   await exampleFlow(pf, 'file');
@@ -305,7 +314,7 @@ try {
   ok(errs.length === 0, 'sem erros no console' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
 } finally {
   await b.close();
-  server.close();
+  if (server.listening) server.close();
 }
 console.log(falhas ? `\n${falhas} verificação(ões) falharam.` : '\nInterface OK.');
 process.exit(falhas ? 1 : 0);

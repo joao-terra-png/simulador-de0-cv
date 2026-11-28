@@ -278,7 +278,7 @@
       if (now - lastPost > 33) { lastPost = now; post(); }
       if (vga && now - lastVgaPost > 33) { lastVgaPost = now; postVga(false); }
       if (watch && now - lastWatchPost > 100) { lastWatchPost = now; postWatch(false); }
-      if (swatch) postSchem(false);
+      if (swatch || replay) postSchem(false);
       postConsole(false);
       postSets(false);
     }

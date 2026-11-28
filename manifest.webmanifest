@@ -1,0 +1,14 @@
+{
+  "name": "Simulador DE0-CV",
+  "short_name": "DE0-CV",
+  "description": "Simulador da placa FPGA DE0-CV no navegador: Verilog/SystemVerilog, LEDs, displays, VGA e o circuito.",
+  "lang": "pt-BR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10161d",
+  "theme_color": "#0b4a7a",
+  "icons": [
+    { "src": "icons/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

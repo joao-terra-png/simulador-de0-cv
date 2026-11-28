@@ -577,6 +577,18 @@ endmodule
   void sharedPromise;
 
   if (location.protocol === 'file:') $('env-info').textContent = 'Aberto como arquivo local (file://). Tudo funciona, mas a primeira síntese precisa de internet para baixar o Yosys.';
+  // modo offline: o service worker guarda o site e as bibliotecas (só em https:// ou localhost)
+  if ('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
+      // guarda as bibliotecas em segundo plano para a próxima visita funcionar sem internet
+      const Y = 'https://cdn.jsdelivr.net/npm/@yowasp/yosys@0.71.1284/gen/';
+      const urls = ['bundle.js', 'yosys.core.wasm', 'yosys.core2.wasm', 'yosys.core3.wasm', 'yosys.core4.wasm', 'yosys-resources.0.tar'].map(f => Y + f)
+        .concat(['elkjs@0.3.0/lib/elk.bundled.js', 'netlistsvg@1.0.2/built/netlistsvg.bundle.js', 'netlistsvg@1.0.2/lib/default.svg'].map(f => 'https://cdn.jsdelivr.net/npm/' + f));
+      navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.type === 'aquecido') st.offlineReady = true; });
+      setTimeout(() => reg.active && reg.active.postMessage({ type: 'aquecer', urls }), 4000);
+    }).catch(() => { /* sem modo offline */ });
+  }
+  if (!navigator.onLine) status('Sem internet: usando a cópia salva do simulador (funciona se ele já foi usado aqui antes).');
   if (!window.showDirectoryPicker) $('btn-open-dir').title = 'Seu navegador não permite gravar na pasta; as edições ficam no navegador (use Chrome ou Edge para gravar direto na pasta).';
 
   // Carrega arquivos de um objeto {caminho: texto} (usado nos testes automáticos da interface)
