@@ -24,7 +24,7 @@ export async function launch({ port = 9333 + Math.floor(Math.random() * 500), ar
   const profile = mkdtempSync(join(tmpdir(), 'de0cv-browser-'));
   const proc = spawn(exe, [
     '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-    '--no-first-run', '--no-default-browser-check', '--disable-gpu', ...args, 'about:blank',
+    '--no-first-run', '--no-default-browser-check', '--disable-gpu', ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), ...args, 'about:blank',
   ], { stdio: 'ignore' });
   let info;
   for (let i = 0; i < 100; i++) {

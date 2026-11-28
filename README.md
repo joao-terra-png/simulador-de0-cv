@@ -1,5 +1,8 @@
 # Simulador DE0-CV
 
+[![Testes](https://github.com/joao-terra-png/simulador-de0-cv/actions/workflows/testes.yml/badge.svg)](https://github.com/joao-terra-png/simulador-de0-cv/actions/workflows/testes.yml)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
+
 **Teste o seu lab de FPGA no navegador, sem esperar a síntese e a gravação da placa a cada mudança.**
 
 👉 **Acesse: <https://joao-terra-png.github.io/simulador-de0-cv/>**
@@ -31,10 +34,20 @@ de código aberto usada em projetos profissionais.
 - **Ver o circuito** gerado a partir do Verilog (aba *Circuito*), com os fios coloridos pelo
   valor durante a simulação e a hierarquia navegável (clique num submódulo para entrar nele).
 - **Acompanhar sinais internos** — inclusive os registradores do RISC-V — com valor atual e
-  forma de onda dos últimos ciclos.
+  forma de onda dos últimos ciclos, que pode ser baixada em **VCD** para abrir no GTKWave.
+- **Ver o processador RISC-V por dentro**: registradores com os nomes da ABI (`a0`, `sp`…) e
+  as instruções em volta do PC, desmontadas.
 - **Montar o programa do RISC-V**: se a pasta tiver `riscv.asm`, o `riscv.hex` é gerado no
   próprio navegador.
+- **Ler o `$display`**: mensagens de `$display`/`$write` aparecem no **Console**, com o ciclo
+  em que foram impressas.
+- **Estimar os recursos da FPGA**: registradores, lógica, blocos de memória M10K, pinos e DSPs
+  que o circuito usaria na Cyclone V da placa.
 - **Controlar o tempo**: rodar, pausar, avançar 1 ciclo, 1 quadro VGA ou N ciclos, e reiniciar.
+- **Compartilhar o projeto por link**: os arquivos vão dentro do próprio link (nada é enviado a
+  um servidor). Bom para mandar um exemplo para um colega ou tirar uma dúvida com o professor.
+- **Usar sem internet**: depois da primeira visita ao site, ele funciona offline e pode ser
+  instalado como aplicativo.
 
 | Código | Circuito |
 |---|---|
@@ -42,7 +55,8 @@ de código aberto usada em projetos profissionais.
 
 ## Como usar
 
-1. Abra o site (ou o arquivo `index.html` baixado deste repositório).
+1. Abra o site (ou o arquivo `index.html` baixado deste repositório). Na primeira visita, o
+   **Guia** mostra cada parte da tela em poucos passos (dá para rever pelo botão *Guia*).
 2. Clique em **Abrir pasta do lab** (ou arraste a pasta para a página). Sem lab à mão? Use
    **Abrir exemplo** ou comece do zero com **Novo projeto**.
 3. O simulador escolhe o módulo **top** (padrão: `top`), ignora testbenches, sintetiza e
@@ -78,6 +92,20 @@ não há sincronismo — como um monitor de verdade.
 
 Atalhos: <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F</kbd> avança 1 quadro VGA.
 
+### Exemplos
+
+Os exemplos vêm em ordem de dificuldade e cada um tem um **enunciado** com o que observar e
+um desafio para modificar:
+
+| Exemplo | Assunto |
+|---|---|
+| 01 · Portas lógicas | `assign`, chaves e LEDs |
+| 02 · Decodificador de 7 segmentos | `case` e displays ativos em 0 |
+| 03 · Somador | módulos e instâncias |
+| 04 · Contador | `always_ff`, divisor de clock, reset |
+| 05 · Semáforo | máquina de estados com `enum` |
+| 06 · VGA | sincronismos e desenho no monitor |
+
 ### Sinais e forma de onda
 
 ![Painel de sinais com forma de onda](docs/img/sinais.png)
@@ -85,13 +113,24 @@ Atalhos: <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F
 Em **Sinais internos e forma de onda** (aba Placa), procure qualquer sinal do projeto — por
 exemplo `cpu.PC` ou `cpu.state` — e também palavras de memórias, como `cpu.RegisterBank[10]`
 (o registrador `a0`). Marque **Gravar forma de onda** para ver os últimos ciclos e passe o
-mouse para ler os valores de cada ciclo.
+mouse para ler os valores de cada ciclo. **Baixar VCD** salva a forma de onda gravada para
+abrir no [GTKWave](https://gtkwave.sourceforge.net/) ou no Surfer.
+
+### Circuito e recursos
+
+Na aba **Circuito**, os fios são coloridos pelo valor atual (1 em verde, 0 em azul,
+barramentos em roxo) — inclusive os fios internos sem nome. Passe o mouse num fio para ler o
+valor. O painel **Recursos na FPGA** estima quanto da Cyclone V (5CEBA4F23C7) o projeto
+ocuparia; a lógica é contada em portas de 2 entradas, então o número de LUTs do Quartus será
+menor, mas registradores, memória, pinos e DSPs devem bater.
 
 ### Labs do RISC-V
 
 Se a pasta tiver `riscv.asm` e o código usar `$readmemh("riscv.hex", …)`, o simulador monta o
 programa quando o `riscv.hex` não existe ou está mais velho que o `.asm`, usando as origens de
-`.text` e `.data` do `riscv.ld` da pasta. Em **Programa (.asm)** você pode trocar de programa
+`.text` e `.data` do `riscv.ld` da pasta. O painel **Processador RISC-V** encontra o banco de
+registradores e o PC do seu processador e mostra os registradores e o programa desmontado,
+com a instrução atual destacada. Em **Programa (.asm)** você pode trocar de programa
 (por exemplo `examples/snake.asm`) e baixar o `.hex` gerado. O montador é o do *Simulador VGA
 RISC-V* da disciplina, validado byte a byte contra o montador do GNU.
 
@@ -113,8 +152,8 @@ Não é simulado:
 - **Valores X e Z**: registradores sem valor inicial começam em 0, como na FPGA.
 - **50 MHz de verdade**: projetos pequenos chegam ao tempo real; um processador RISC-V com VGA
   roda a cerca de 10 MHz (~20% do tempo real). Use os botões de passo quando precisar.
-- **Chamadas de simulação** como `$display`, `$finish` e `$writememh` são ignoradas (o
-  Quartus também as ignora).
+- **Chamadas de simulação** como `$finish` e `$writememh` são ignoradas (o Quartus também
+  as ignora). `$display` e `$write` são mostrados no Console.
 
 O SystemVerilog aceito é o do Yosys: `logic`, `always_ff`, `always_comb`, `enum`, `typedef`,
 `struct packed`, `unique case` e `pacote::NOME` funcionam. Quando algo não é aceito, a
@@ -131,7 +170,9 @@ mensagem de erro diz o que trocar:
 
 Testado no Chrome e no Edge (também em tela de celular), que têm todos os recursos. Firefox e
 Safari devem funcionar, mas sem gravar direto na pasta, e ainda não foram testados. Na
-primeira vez o site baixa o Yosys (~25 MB), que depois fica no cache do navegador.
+primeira vez o site baixa o Yosys (~25 MB), que depois fica guardado: das próximas vezes ele
+abre e sintetiza mesmo sem internet (no endereço do GitHub Pages; abrindo o `index.html` como
+arquivo local, a primeira síntese de cada sessão precisa de internet).
 
 ## Créditos
 
@@ -142,3 +183,7 @@ primeira vez o site baixa o Yosys (~25 MB), que depois fica no cache do navegado
 - Labs: [menotti/aoc](https://github.com/menotti/aoc).
 
 Quer modificar o simulador ou rodar os testes? Veja [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).
+
+## Licença
+
+[MIT](LICENSE).
