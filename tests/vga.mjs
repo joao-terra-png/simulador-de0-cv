@@ -35,10 +35,10 @@ function compare(fb, expect, label) {
   ok(bad === 0, `${label}: ${bad === 0 ? 'todos os 307.200 pixels corretos' : `${bad} pixels errados, ex. ${first}`}`);
 }
 
-const ex = readFileSync(join(ROOT, 'exemplos/vga/top.sv'), 'utf8');
+const ex = readFileSync(join(ROOT, 'exemplos/06-vga/top.sv'), 'utf8');
 const c4 = v => v * 17;
 
-console.log('• exemplo VGA (exemplos/vga), clock de pixel vga_clk');
+console.log('• exemplo VGA (exemplos/06-vga), clock de pixel vga_clk');
 {
   const r = await monitor(ex, { sw: 0 });
   ok(r.mode === 'edge' && r.pclk === 'vga_clk', `amostra na subida de ${r.pclk} (modo ${r.mode})`);

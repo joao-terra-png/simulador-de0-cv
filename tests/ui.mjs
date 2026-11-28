@@ -35,7 +35,7 @@ const writeFile = (name, text) => `(async () => {
 })()`;
 
 async function exampleFlow(p, label) {
-  await p.eval(`document.getElementById('btn-example').click()`);
+  await p.eval(`document.getElementById('sel-example').value = '04-contador'; document.getElementById('btn-example').click()`);
   await p.waitFor(RUNNING, 120000);
   ok(true, `${label}: exemplo sintetizado e rodando`);
   ok(await p.eval(`document.querySelectorAll('.hex[hidden]').length === 2`), `${label}: HEX4/HEX5 ocultos (portas inexistentes)`);
@@ -149,7 +149,7 @@ try {
 
   console.log('• monitor VGA');
   await p.goto(base + 'index.html');
-  await p.eval(`document.getElementById('sel-example').value = 'vga'; document.getElementById('btn-example').click()`);
+  await p.eval(`document.getElementById('sel-example').value = '06-vga'; document.getElementById('btn-example').click()`);
   await p.waitFor(`document.querySelector('.overlay') && document.querySelector('.overlay').hidden === true`, 60000).catch(() => {});
   ok(await p.eval(`document.querySelector('.overlay').hidden`), 'exemplo VGA: monitor sincronizou (sem aviso de "sem sinal")');
   const px = (x, y) => `(() => { const d = document.querySelector('.screen canvas').getContext('2d').getImageData(${x}, ${y}, 1, 1).data; return [d[0], d[1], d[2]].join(','); })()`;
@@ -176,7 +176,7 @@ try {
 
   console.log('• painel de sinais e forma de onda');
   await p.goto(base + 'index.html');
-  await p.eval(`localStorage.clear(); document.getElementById('sel-example').value = 'contador'; document.getElementById('btn-example').click()`);
+  await p.eval(`localStorage.clear(); document.getElementById('sel-example').value = '04-contador'; document.getElementById('btn-example').click()`);
   await p.waitFor(RUNNING, 60000);
   await p.eval(`document.getElementById('btn-run').click()`); // pausa
   await sleep(300);
@@ -247,7 +247,7 @@ try {
 
   console.log('• circuito com valores ao vivo (exemplo VGA)');
   await p.goto(base + 'index.html');
-  await p.eval(`document.getElementById('sel-example').value = 'vga'; document.getElementById('btn-example').click()`);
+  await p.eval(`document.getElementById('sel-example').value = '06-vga'; document.getElementById('btn-example').click()`);
   await p.waitFor(RUNNING, 60000);
   await p.eval(`DE0App.showTab('circuito')`);
   await p.waitFor(`document.querySelector('.sch-canvas svg') && !document.querySelector('.sch-msg').textContent`, 60000).catch(() => {});
@@ -265,7 +265,7 @@ try {
   console.log('• layout de celular (375x812)');
   await p.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 2, mobile: true });
   await p.goto(base + 'index.html');
-  await p.eval(`document.getElementById('btn-example').click()`);
+  await p.eval(`document.getElementById('sel-example').value = '04-contador'; document.getElementById('btn-example').click()`);
   await p.waitFor(RUNNING, 60000);
   const ov = await p.eval(`({ sw: document.documentElement.scrollWidth, w: innerWidth })`);
   ok(ov.sw <= ov.w + 1, `sem rolagem horizontal (conteúdo ${ov.sw}px, tela ${ov.w}px)`);

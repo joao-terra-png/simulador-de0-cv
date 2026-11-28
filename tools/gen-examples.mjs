@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const TITLES = { contador: 'Exemplo: contador', vga: 'Exemplo: VGA' };
+const TITLES = {
+  '01-portas': '01 · Portas lógicas',
+  '02-decodificador': '02 · Decodificador de 7 segmentos',
+  '03-somador': '03 · Somador (com módulos)',
+  '04-contador': '04 · Contador',
+  '05-semaforo': '05 · Semáforo (máquina de estados)',
+  '06-vga': '06 · Vídeo VGA',
+};
 
 export function build() {
   const out = {};

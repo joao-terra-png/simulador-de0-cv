@@ -45,8 +45,8 @@ async function bench(name, files, { sw = 0, program = 'auto', cycles = 2e6 } = {
   return { pure, vgaMhz };
 }
 
-await bench('exemplo contador', dirFiles('exemplos/contador/'), { sw: 1, cycles: 1e7 });
-await bench('exemplo VGA (quadrado)', dirFiles('exemplos/vga/'), { sw: 3 });
+await bench('exemplo contador', dirFiles('exemplos/04-contador/'), { sw: 1, cycles: 1e7 });
+await bench('exemplo VGA (quadrado)', dirFiles('exemplos/06-vga/'), { sw: 3 });
 await bench('teste operadores (ops)', dirFiles('tests/designs/ops/').valueOf(), { cycles: 2e5 }).catch(e => console.log('ops:', e.message.split('\n')[0]));
 const L10 = 'labs/10-riscv-multi-vga-lbsb/';
 if (existsSync(join(ROOT, L10 + 'riscvmulti.sv'))) {

@@ -30,10 +30,10 @@ try {
   };
   await p.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await p.goto(base);
-  await p.eval(`localStorage.clear()`);
+  await p.eval(`localStorage.clear(); localStorage.setItem('de0cv.guia', 'visto')`);
 
   // 1) placa com o monitor VGA
-  await p.eval(`document.getElementById('sel-example').value = 'vga'; document.getElementById('btn-example').click()`);
+  await p.eval(`document.getElementById('sel-example').value = '06-vga'; document.getElementById('btn-example').click()`);
   await p.waitFor(`document.getElementById('speed').textContent.includes('MHz')`, 120000);
   await p.eval(`DE0App.board.toggleSw(0); DE0App.board.toggleSw(1)`); // quadrado que quica
   await sleep(2500);
@@ -45,7 +45,7 @@ try {
   await shot('codigo.png', 1440, 900);
 
   // 3) circuito do exemplo contador, com valores ao vivo
-  await p.eval(`document.getElementById('sel-example').value = 'contador'; document.getElementById('btn-example').click()`);
+  await p.eval(`document.getElementById('sel-example').value = '04-contador'; document.getElementById('btn-example').click()`);
   await p.waitFor(`document.getElementById('speed').textContent.includes('MHz')`, 60000);
   await p.eval(`DE0App.board.toggleSw(0); DE0App.showTab('circuito')`);
   await p.waitFor(`document.querySelector('.sch-canvas svg') && !document.querySelector('.sch-msg').textContent`, 60000);

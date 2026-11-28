@@ -7,7 +7,7 @@
 <meta name="description" content="Simulador da placa FPGA DE0-CV no navegador: abra os arquivos do lab (.sv/.v/.hex/.asm), edite e veja LEDs, displays, chaves, botões, VGA e o circuito funcionando.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230b4a7a'/%3E%3Cpath d='M9 6h14l2 2-2 2H9L7 8zM9 22h14l2 2-2 2H9l-2-2zM9 14h14l2 2-2 2H9l-2-2z' fill='%23ff4b4b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=0.6.5">
+<link rel="stylesheet" href="css/style.css?v=0.7.2">
 </head>
 <body>
 <a class="skip" href="#view-placa">Pular para a placa</a>
@@ -17,6 +17,10 @@
     <p class="tagline">Teste o lab no navegador antes de sintetizar e gravar a FPGA.</p>
   </div>
   <div id="status" class="status" role="status" aria-live="polite">Abra a pasta do lab (ou um exemplo) para começar.</div>
+  <nav class="top-links" aria-label="Ajuda">
+    <button id="btn-tour" type="button" class="btn small">Guia</button>
+    <a class="btn small" href="https://github.com/joao-terra-png/simulador-de0-cv#readme" target="_blank" rel="noopener">Ajuda</a>
+  </nav>
 </header>
 
 <main class="layout">
@@ -31,10 +35,7 @@
     </div>
     <div class="example-row">
       <label for="sel-example" class="visually-hidden">Exemplo</label>
-      <select id="sel-example">
-        <option value="contador">Exemplo: contador (LEDs e HEX)</option>
-        <option value="vga">Exemplo: VGA (barras, xadrez, quadrado)</option>
-      </select>
+      <select id="sel-example"></select>
       <button id="btn-example" type="button" class="btn">Abrir exemplo</button>
     </div>
     <button id="btn-restore" type="button" class="btn wide restore" hidden></button>
@@ -42,6 +43,10 @@
     <p id="proj-name" class="proj-name"></p>
     <p id="watch-info" class="muted small"></p>
     <p id="qsf-info" class="muted small"></p>
+    <details id="enunciado" class="enunciado" hidden>
+      <summary>Enunciado</summary>
+      <div class="md"></div>
+    </details>
 
     <div class="field">
       <label for="sel-top">Módulo top</label>
@@ -122,20 +127,22 @@
   <a href="https://github.com/nturley/netlistsvg">netlistsvg</a>, no seu navegador: seus arquivos não saem do seu computador.
 </footer>
 
-<script src="sim/core.js?v=0.6.5"></script>
-<script src="sim/vga.js?v=0.6.5"></script>
-<script src="sim/rvasm.js?v=0.6.5"></script>
-<script src="js/examples.js?v=0.6.5"></script>
-<script src="js/errors.js?v=0.6.5"></script>
-<script src="js/zip.js?v=0.6.5"></script>
-<script src="js/project.js?v=0.6.5"></script>
-<script src="js/workers.js?v=0.6.5"></script>
-<script src="js/board.js?v=0.6.5"></script>
-<script src="js/monitor.js?v=0.6.5"></script>
-<script src="js/signals.js?v=0.6.5"></script>
-<script src="js/editor.js?v=0.6.5"></script>
-<script src="js/files.js?v=0.6.5"></script>
-<script src="js/schematic.js?v=0.6.5"></script>
-<script src="js/app.js?v=0.6.5"></script>
+<script src="sim/core.js?v=0.7.2"></script>
+<script src="sim/vga.js?v=0.7.2"></script>
+<script src="sim/rvasm.js?v=0.7.2"></script>
+<script src="js/examples.js?v=0.7.2"></script>
+<script src="js/errors.js?v=0.7.2"></script>
+<script src="js/zip.js?v=0.7.2"></script>
+<script src="js/markdown.js?v=0.7.2"></script>
+<script src="js/project.js?v=0.7.2"></script>
+<script src="js/workers.js?v=0.7.2"></script>
+<script src="js/board.js?v=0.7.2"></script>
+<script src="js/monitor.js?v=0.7.2"></script>
+<script src="js/signals.js?v=0.7.2"></script>
+<script src="js/editor.js?v=0.7.2"></script>
+<script src="js/files.js?v=0.7.2"></script>
+<script src="js/schematic.js?v=0.7.2"></script>
+<script src="js/tour.js?v=0.7.2"></script>
+<script src="js/app.js?v=0.7.2"></script>
 </body>
 </html>

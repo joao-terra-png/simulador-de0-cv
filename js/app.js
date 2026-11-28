@@ -189,6 +189,17 @@
     const p = st.project;
     $('qsf-info').textContent = p && p.usingQsfList ? `Usando a lista de arquivos de ${p.qsf.path}.` : '';
     files.refresh();
+    renderAssignment();
+  }
+  // Enunciado: LEIAME.md (exemplos) ou README.md (labs) na raiz do projeto
+  function renderAssignment() {
+    const p = st.project, box = $('enunciado');
+    const doc = p && Array.from(p.files.keys()).find(k => /^(leiame|readme).md$/i.test(k));
+    box.hidden = !doc;
+    if (!doc) return;
+    const html = DE0Markdown.render(p.files.get(doc).text);
+    const md = box.querySelector('.md');
+    if (md.dataset.src !== doc + html.length) { md.innerHTML = html; md.dataset.src = doc + html.length; box.open = p.source === 'example'; }
   }
 
   // ---------------- projeto no navegador (sem pasta) ----------------
@@ -441,6 +452,9 @@ endmodule
   $('in-dir').addEventListener('change', async e => { if (e.target.files.length) setProject(await DE0Project.fromFileList(e.target.files)); e.target.value = ''; });
   $('in-files').addEventListener('change', async e => { if (e.target.files.length) setProject(await DE0Project.fromFileList(e.target.files)); e.target.value = ''; });
   $('btn-example').addEventListener('click', guard(() => setProject(DE0Project.fromExample($('sel-example').value))));
+  for (const [key, ex] of Object.entries(window.DE0Examples || {})) {
+    const o = document.createElement('option'); o.value = key; o.textContent = ex.title; $('sel-example').appendChild(o);
+  }
   $('btn-new').addEventListener('click', guard(newProject));
   $('btn-restore').addEventListener('click', guard(openWorkspace));
   $('btn-synth').addEventListener('click', synthesize);
@@ -499,6 +513,8 @@ endmodule
     if (s) { $('chk-sim').checked = s.sim !== false; $('in-defs').value = s.defs || ''; }
   } catch (_) { /* ignora */ }
   showRestore();
+  $('btn-tour').addEventListener('click', () => DE0Tour.start());
+  if (!DE0Tour.seen() && !/semguia/.test(location.href)) setTimeout(() => { if (!DE0Tour.seen()) DE0Tour.start(); }, 700);
 
   if (location.protocol === 'file:') $('env-info').textContent = 'Aberto como arquivo local (file://). Tudo funciona, mas a primeira síntese precisa de internet para baixar o Yosys.';
   if (!window.showDirectoryPicker) $('btn-open-dir').title = 'Seu navegador não permite gravar na pasta; as edições ficam no navegador (use Chrome ou Edge para gravar direto na pasta).';

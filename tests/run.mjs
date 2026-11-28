@@ -42,7 +42,7 @@ const cases = [
     stim: (k, r) => ({ SW: r() & 0x3FF, KEY: k < 2 ? KEY_UP : r() & 0xF }),
   },
   {
-    name: 'exemplo contador (exemplos/)', files: loadDir(join(ROOT, 'exemplos/contador')), top: 'top', cycles: 400000,
+    name: 'exemplo contador (exemplos/)', files: loadDir(join(ROOT, 'exemplos/04-contador')), top: 'top', cycles: 400000,
     full: 3000, every: 61,
     stim: (k, r) => {
       if (k === 0) return { KEY: KEY_UP, SW: 1 };
@@ -60,7 +60,24 @@ const cases = [
     }),
   },
   {
-    name: 'exemplo VGA (exemplos/vga, 4 padrões)', files: loadDir(join(ROOT, 'exemplos/vga')), top: 'top', cycles: 3400000,
+    name: 'exemplo 01 portas lógicas', files: loadDir(join(ROOT, 'exemplos/01-portas')), top: 'top', cycles: 64,
+    stim: (k, r) => ({ SW: r() & 0x3FF }),
+  },
+  {
+    name: 'exemplo 02 decodificador', files: loadDir(join(ROOT, 'exemplos/02-decodificador')), top: 'top', cycles: 256,
+    stim: (k, r) => ({ SW: k < 16 ? k : r() & 0x3FF }),
+  },
+  {
+    name: 'exemplo 03 somador (com módulos)', files: loadDir(join(ROOT, 'exemplos/03-somador')), top: 'top', cycles: 512,
+    stim: (k, r) => ({ SW: k < 256 ? k : r() & 0x3FF }),
+  },
+  {
+    name: 'exemplo 05 semáforo (máquina de estados)', files: loadDir(join(ROOT, 'exemplos/05-semaforo')), top: 'top', cycles: 3000,
+    defines: ['SIM', 'TESTE'],
+    stim: (k) => (k === 0 ? { KEY: KEY_UP } : k === 1500 ? { KEY: 0xE } : k === 1503 ? { KEY: KEY_UP } : null),
+  },
+  {
+    name: 'exemplo VGA (exemplos/06-vga, 4 padrões)', files: loadDir(join(ROOT, 'exemplos/06-vga')), top: 'top', cycles: 3400000,
     full: 4000, every: 211,
     stim: (k) => {
       if (k === 0) return { KEY: KEY_UP, SW: 0 };
