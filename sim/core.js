@@ -268,9 +268,17 @@ function wrBig(base, w, r) { r = BigInt.asUintN(w, r); for (let i = 0, n = Math.
     }
 
     // ---------- células ----------
-    const ffs = [], combs = [], mems = [], unsupported = [];
+    const ffs = [], combs = [], mems = [], unsupported = [], prints = [];
     for (const [cname, c] of Object.entries(mod.cells)) {
       const t = c.type;
+      if (t === '$print') {
+        // $display/$write em bloco sincronizado (always @(posedge clk)): vai para o console
+        const P = c.parameters;
+        if (pnum(P.TRG_ENABLE) && c.connections.TRG.length === 1) {
+          prints.push({ id: prints.length, cell: c, format: parseFormat(String(P.FORMAT || '')), prio: (pnum(P.PRIORITY) | 0) });
+        } else warnings.push('$display fora de bloco com clock (ex.: always @*) não aparece no console do simulador.');
+        continue;
+      }
       if (IGNORE.has(t)) continue;
       if (FF_TYPES.has(t)) { ffs.push(addNode('ff', cname, c.connections.Q, { cell: c })); continue; }
       if (LATCH_TYPES.has(t)) { combs.push(addNode('comb', cname, c.connections.Q, { cell: c, latch: true })); continue; }
@@ -646,9 +654,16 @@ function wrBig(base, w, r) { r = BigInt.asUintN(w, r); for (let i = 0, n = Math.
     const domainOf = (bit, pol) => {
       if (typeof bit === 'string') return null; // clock constante: nunca dispara
       const ci = clockOf(bit), key = ci + ':' + pol;
-      if (!domains.has(key)) domains.set(key, { ci, pol, ffs: [], rds: [], wrs: [], inBits: [] });
+      if (!domains.has(key)) domains.set(key, { ci, pol, ffs: [], rds: [], wrs: [], prs: [], inBits: [] });
       return domains.get(key);
     };
+    // $print: avaliado na borda do seu clock, com os valores de antes da borda
+    prints.sort((a, b) => b.prio - a.prio);
+    for (const pr of prints) {
+      const C = pr.cell.connections, P = pr.cell.parameters;
+      const d = domainOf(C.TRG[0], pbit(P.TRG_POLARITY, 0));
+      if (d) { d.prs.push(pr); d.inBits.push(C.EN, C.ARGS); }
+    }
     const asyncBits = [];
     const asyncStmts = [];
     for (const n of ffs) {
@@ -841,6 +856,7 @@ function wrBig(base, w, r) { r = BigInt.asUintN(w, r); for (let i = 0, n = Math.
         if (allow && en && !lit(en) && !transpWr.has(w)) { const g = gate(en); g.wrs.push(w); g.bits.push(w.wp.addr, w.wp.data); alwaysBits.push([w.wp.en[0]]); }
         else { alwaysWrs.push(w); alwaysBits.push(w.wp.en, w.wp.addr, w.wp.data); }
       }
+      for (const pr of d.prs) alwaysBits.push(pr.cell.connections.EN, pr.cell.connections.ARGS);
       // cones: comum (sempre) e exclusivo de cada grupo
       const base = cone(alwaysBits, clockCone.nodes);
       const excl = new Set([...clockCone.nodes, ...base.nodes]);
@@ -864,6 +880,11 @@ function wrBig(base, w, r) { r = BigInt.asUintN(w, r); for (let i = 0, n = Math.
       for (const w of alwaysWrs) stmts.push(wrSample(w));
       for (const f of alwaysFfs) stmts.push(ffSample(f));
       for (const r of alwaysRds) stmts.push(rdSample(r, d));
+      for (const pr of d.prs) {
+        const C = pr.cell.connections;
+        const en = bitAct(C.EN[0], 1);
+        if (en !== '0') stmts.push(`if (${en}) ctx.print(${pr.id}, [${C.ARGS.length ? chunkExprs(C.ARGS).join(', ') : ''}]);`);
+      }
       let gatedCells = 0;
       for (const grp of ordered) {
         grp.ks.sort((x, y) => x - y);
@@ -910,18 +931,18 @@ function wrBig(base, w, r) { r = BigInt.asUintN(w, r); for (let i = 0, n = Math.
     let run = 'function run(n) {\n';
     if (clkSlot < 0) run += '  return;\n';
     else {
-      run += `  for (let i = 0; i < n; i++) {\n    V[${clkSlot}] = 1; settle();\n    V[${clkSlot}] = 0; `;
+      run += `  for (let i = 0; i < n; i++) {\n    ${prints.length ? 'ctx.cyc++; ' : ''}V[${clkSlot}] = 1; settle();\n    V[${clkSlot}] = 0; `;
       run += needNeg ? 'settle();\n' : (clk50ci >= 0 ? `P[${clk50ci}] = 0;\n` : '\n');
       run += '  }\n';
     }
     run += '}\n';
     // um ciclo completo (usado pelos amostradores, ex.: monitor VGA)
     let cycle = 'function cycle() {\n';
-    if (clkSlot >= 0) cycle += `  V[${clkSlot}] = 1; settle(); V[${clkSlot}] = 0; ${needNeg ? 'settle();' : (clk50ci >= 0 ? `P[${clk50ci}] = 0;` : '')}\n`;
+    if (clkSlot >= 0) cycle += `  ${prints.length ? 'ctx.cyc++; ' : ''}V[${clkSlot}] = 1; settle(); V[${clkSlot}] = 0; ${needNeg ? 'settle();' : (clk50ci >= 0 ? `P[${clk50ci}] = 0;` : '')}\n`;
     cycle += '}\n';
     // meio ciclo: usado no passo a passo e nos testes
     let half = 'function half(level) {\n';
-    half += clkSlot < 0 ? '  settle();\n' : `  V[${clkSlot}] = level; settle();\n`;
+    half += clkSlot < 0 ? '  settle();\n' : `  ${prints.length ? 'if (level) ctx.cyc++; ' : ''}V[${clkSlot}] = level; settle();\n`;
     half += '}\n';
 
     // estado inicial
@@ -960,7 +981,8 @@ function wrBig(base, w, r) { r = BigInt.asUintN(w, r); for (let i = 0, n = Math.
     const ctx = {
       V, N: new Uint32Array(V.length), P: new Uint32Array(Math.max(1, clocks.length)),
       mems: mems.map(m => new Uint32Array(Math.max(1, m.SIZE * m.wpe))), memInit: mems.map(m => m.init),
-      bigop, oscHits: 0, loopHits: 0,
+      bigop, oscHits: 0, loopHits: 0, cyc: 0, printBuf: [], printDropped: 0,
+      print(id, args) { if (this.printBuf.length < 20000) this.printBuf.push(id, this.cyc, args); else this.printDropped++; },
     };
     const code = PRELUDE + fnDefs.join('\n') + '\n' + settle + run + cycle + half + init + 'return { settle, run, cycle, half, init };';
     let api;
@@ -1041,6 +1063,15 @@ return { S, sample };`;
       init: api.init, run: api.run, half: api.half, settle: api.settle,
       setInput, inputs, outputs, signals, makeProbe, makeSampler, warnings, cycle: api.cycle,
       memories: mems.map(m => ({ name: m.memid, width: m.W, size: m.SIZE, data: ctx.mems[m.index] })),
+      // $display: formatos por id; drainPrints() devolve [{cycle, text}] desde a última chamada
+      printFormats: prints.slice().sort((a, b) => a.id - b.id).map(p => p.format),
+      drainPrints() {
+        const b = ctx.printBuf, out = [];
+        for (let i = 0; i < b.length; i += 3) out.push({ cycle: b[i + 1], text: formatPrint(sim.printFormats[b[i]], b[i + 2], b[i + 1]) });
+        ctx.printBuf = [];
+        const dropped = ctx.printDropped; ctx.printDropped = 0;
+        return { lines: out, dropped };
+      },
       stats: {
         cells: Object.keys(mod.cells).length, comb: combs.length, ffs: ffs.length, mems: mems.length,
         domains: domList.map(d => ({ clock: describeBit(clocks[d.ci].bit), edge: d.pol ? 'subida' : 'descida', size: d.size, gated: d.gated })),
@@ -1101,6 +1132,66 @@ return { S, sample };`;
     return { text: removed.length ? out + text.slice(last) : text, removed };
   }
 
+  /*
+   * Formato do $print do Yosys: texto com campos "{tamanho:espec}", ex. "{8:> 3d-u}"
+   * (8 bits, alinhado à direita com espaços, largura 3, decimal, sem sinal).
+   * espec = [<>=][preenchimento][largura][base: b o d h c][+|-][u|s]; "{{" e "}}" são chaves.
+   */
+  function parseFormat(fmt) {
+    const parts = [];
+    let lit = '', i = 0;
+    while (i < fmt.length) {
+      const c = fmt[i];
+      if (c === '{' && fmt[i + 1] === '{') { lit += '{'; i += 2; continue; }
+      if (c === '}' && fmt[i + 1] === '}') { lit += '}'; i += 2; continue; }
+      if (c === '{') {
+        const j = fmt.indexOf('}', i);
+        const body = fmt.slice(i + 1, j < 0 ? fmt.length : j);
+        i = j < 0 ? fmt.length : j + 1;
+        if (lit) { parts.push({ lit }); lit = ''; }
+        const m = body.match(/^(\d+):([<>=]?)([ 0]?)(\d*)([bodhcBODHC])([+-]?)([us]?)$/);
+        if (!m) { parts.push(/^[TR]/.test(body) ? { time: true } : { lit: '{' + body + '}' }); continue; }
+        parts.push({ size: +m[1], just: m[2] || '>', pad: m[3] || ' ', width: m[4] ? +m[4] : 0, base: m[5], plus: m[6] === '+', signed: m[7] === 's' });
+        continue;
+      }
+      lit += c; i++;
+    }
+    if (lit) parts.push({ lit });
+    return parts;
+  }
+  function formatPrint(parts, args, cycle) {
+    let out = '', off = 0;
+    const bit = k => (args[k >>> 5] >>> (k & 31)) & 1;
+    for (const p of parts) {
+      if (p.lit !== undefined) { out += p.lit; continue; }
+      if (p.time) { out += String(cycle * 20).padStart(20, ' '); continue; }
+      let v = 0n;
+      for (let k = p.size - 1; k >= 0; k--) v = (v << 1n) | BigInt(bit(off + k));
+      off += p.size;
+      const b = p.base.toLowerCase();
+      if (b === 'c') { // %s / %c: bytes do mais significativo ao menos; nulos viram espaço (como no iverilog)
+        let t = '';
+        for (let k = Math.ceil(p.size / 8) - 1; k >= 0; k--) { const ch = Number((v >> BigInt(8 * k)) & 255n); t += ch ? String.fromCharCode(ch) : ' '; }
+        out += p.width && t.length < p.width ? (p.just === '<' ? t.padEnd(p.width) : t.padStart(p.width)) : t;
+        continue;
+      }
+      let neg = false;
+      if (p.signed && p.size > 0 && (v >> BigInt(p.size - 1)) & 1n) { v -= 1n << BigInt(p.size); }
+      if (b === 'd' && v < 0n) { neg = true; v = -v; }
+      let digits = b === 'd' ? v.toString(10) : b === 'h' ? BigInt.asUintN(p.size, v).toString(16) : b === 'o' ? BigInt.asUintN(p.size, v).toString(8) : BigInt.asUintN(p.size, v).toString(2);
+      if (p.base === 'H') digits = digits.toUpperCase();
+      const sign = neg ? '-' : p.plus ? '+' : '';
+      const len = sign.length + digits.length;
+      if (p.width > len) {
+        const n = p.width - len;
+        if (p.just === '<') out += sign + digits + ' '.repeat(n);
+        else if (p.just === '=' || p.pad === '0') out += sign + p.pad.repeat(n) + digits;
+        else out += p.pad.repeat(n) + sign + digits;
+      } else out += sign + digits;
+    }
+    return out;
+  }
+
   // Script do Yosys usado no navegador e nos testes.
   // schematic: mantém a hierarquia (para desenhar o circuito módulo a módulo)
   function yosysScript({ files, top, defines, includeDirs, schematic }) {
@@ -1113,7 +1204,7 @@ return { S, sample };`;
     return [`read_verilog -sv${defs}${incs} ${files.map(q).join(' ')}`, `hierarchy -check -top ${top}`, ...flow, 'write_json out.json'].join('; ');
   }
 
-  return { compile, yosysScript, prepareSource, pnum };
+  return { compile, yosysScript, prepareSource, parseFormat, formatPrint, pnum };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = DE0SimCore;

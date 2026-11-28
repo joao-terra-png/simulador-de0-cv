@@ -21,6 +21,7 @@
   const files = DE0Files.createFiles($('files-host'), {
     onSaved: () => { if (!st.project) return; fillTop(); fillPrograms(); renderFiles(); saveWorkspace(); synthesize(); },
   });
+  const con = DE0Console.createConsole();
   const schematic = DE0Schematic.createSchematic($('schematic-host'), {
     sendWatch: names => { if (st.sim && st.loaded) st.sim.postMessage({ type: 'schemWatch', names }); },
   });
@@ -370,6 +371,7 @@ endmodule
     }
     if (m.type === 'watch') { signals.update(m); return; }
     if (m.type === 'schem') { schematic.update(m); return; }
+    if (m.type === 'console') { con.add(m.lines, m.dropped); return; }
     if (m.type === 'note') { addMessage('info', 'Monitor VGA', m.text); return; }
     if (m.type === 'loaded') {
       st.loaded = true;
@@ -379,6 +381,7 @@ endmodule
       st.hasClock = m.hasClock;
       st.ports = m.ports;
       board.configure(m.ports, m.groups);
+      con.configure(m.prints);
       signals.configure(m.signals, m.memories, `de0cv.watch.${st.project ? st.project.name : ''}.${st.top}`);
       schematic.show(st.tab === 'circuito');
       const s = m.stats;
@@ -525,5 +528,5 @@ endmodule
     setProject(new DE0Project.Project(name || 'teste', entries, { source: 'example' }));
   }
   async function openHandle(h) { setProject(await DE0Project.fromDirectoryHandle(h)); }
-  window.DE0App = { st, board, monitor, signals, files, schematic, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject }; // para depuração e testes
+  window.DE0App = { st, board, monitor, signals, files, schematic, con, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject }; // para depuração e testes
 })();

@@ -276,6 +276,15 @@ input[type="search"] { font: inherit; color: var(--text); background: var(--pane
   .tabs [role="tab"] { padding: .45rem .7rem; }
 }
 
+/* ---------------- console ---------------- */
+.console-panel { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.console-panel > summary { cursor: pointer; }
+.console-panel > summary h2 { display: inline; font-size: 1.05rem; margin: 0; }
+.console-tools { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; margin: .6rem 0 .4rem; }
+.console-out { margin: 0; max-height: 18rem; min-height: 4rem; overflow: auto; background: #0b0f14; border: 1px solid var(--line); border-radius: 7px; padding: .5rem .7rem; font: 12.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.console-out .cy { color: #6b7785; }
+.console-out .warn { color: var(--warn); }
+
 /* ---------------- guia rápido ---------------- */
 .top-links { display: flex; gap: .4rem; }
 .top-links a.btn { text-decoration: none; }

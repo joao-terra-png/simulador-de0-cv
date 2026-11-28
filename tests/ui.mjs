@@ -133,7 +133,7 @@ try {
   await p.waitFor(`document.getElementById('speed').textContent.includes('MHz') || /Pronto/.test(document.getElementById('messages').innerText)`, 60000);
   ok(await p.eval(`DE0App.st.tab === 'codigo' && DE0App.files.current === 'top.sv'`), '"Novo projeto" abre top.sv no editor');
   await p.eval(`DE0App.board.toggleSw(2)`);
-  await sleep(500);
+  await p.waitFor(`${LEDS} === '0000000100'`, 8000).catch(() => {});
   ok((await p.eval(LEDS)) === '0000000100', `modelo funciona: SW2 acende LEDR2 (${await p.eval(LEDS)})`);
   await typeIn('assign LEDR = SW;', 'assign LEDR = ~SW;');
   await p.eval(`document.querySelector('[data-act=save]').click()`);
@@ -173,6 +173,16 @@ try {
   await p.eval(`DE0App.loadFiles({ 'top.sv': "module top(input CLOCK_50, input [9:0] SW, output [9:0] LEDR);\\n  assign LEDR = SW;\\nendmodule\\n" }, 'sem-vga')`);
   await p.waitFor(`document.getElementById('monitor-host').hidden === true`, 30000).catch(() => {});
   ok(await p.eval(`document.getElementById('monitor-host').hidden && document.getElementById('btn-step-frame').hidden`), 'sem portas VGA o monitor e o botão de quadro somem');
+
+  console.log('• console do $display');
+  await p.eval(`DE0App.st.wantRun = false; DE0App.loadFiles({ 'top.sv': "module top(input CLOCK_50, output [7:0] LEDR);\\n  reg [7:0] c = 0;\\n  always @(posedge CLOCK_50) begin\\n    c <= c + 1'b1;\\n    if (c[3:0] == 4'd9) $display(\\"c = %0d (0x%h)\\", c, c);\\n  end\\n  assign LEDR = c;\\nendmodule\\n" }, 'console')`);
+  await p.waitFor(`!document.getElementById('console').hidden && !document.getElementById('btn-step-k').disabled`, 60000).catch(() => {});
+  await p.eval(`document.getElementById('sel-step').value = '10'; for (let i = 0; i < 3; i++) document.getElementById('btn-step-k').click()`);
+  await p.waitFor(`/c = 25/.test(document.getElementById('console-out').textContent)`, 15000).catch(() => {});
+  const conOut = await p.eval(`document.getElementById('console-out').innerText`);
+  const conDbg = conOut ? '' : await p.eval(`JSON.stringify({ hidden: document.getElementById('console').hidden, speed: document.getElementById('speed').textContent, msgs: document.getElementById('messages').innerText.slice(0, 200), proj: DE0App.st.project && DE0App.st.project.name })`);
+  ok(conOut === '[ciclo 10] c = 9 (0x09)\n[ciclo 26] c = 25 (0x19)', `console mostra as linhas com o ciclo (${JSON.stringify(conOut)}) ${conDbg}`);
+  await p.eval(`DE0App.st.wantRun = true`);
 
   console.log('• painel de sinais e forma de onda');
   await p.goto(base + 'index.html');

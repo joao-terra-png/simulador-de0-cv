@@ -219,6 +219,18 @@
     let limit = true, rtT = 0, rtC = 0;
     const rtReset = () => { rtT = performance.now(); rtC = total; };
     const budget = now => (now - rtT) * 50000 - (total - rtC); // ciclos que ainda podem rodar
+    // console do $display: junta as linhas e envia no máximo 10 vezes por segundo
+    let lastConPost = 0;
+    function postConsole(force) {
+      if (!sim || !sim.printFormats.length) return;
+      const now = performance.now();
+      if (!force && now - lastConPost < 100) return;
+      lastConPost = now;
+      const { lines, dropped } = sim.drainPrints();
+      if (!lines.length && !dropped) return;
+      const keep = lines.length > 2000 ? lines.slice(-2000) : lines;
+      postMessage({ type: 'console', lines: keep, dropped: dropped + (lines.length - keep.length) });
+    }
     function track(now) {
       const r = rate(); // MHz = ciclos por µs
       if (r > 0) every = Math.max(8, Math.min(8192, Math.round(r * 33000 / 2000)));
@@ -228,6 +240,7 @@
       if (vga && now - lastVgaPost > 33) { lastVgaPost = now; postVga(false); }
       if (watch && now - lastWatchPost > 100) { lastWatchPost = now; postWatch(false); }
       if (swatch) postSchem(false);
+      postConsole(false);
     }
     let lastWatchPost = 0;
     function slice() {
@@ -280,7 +293,7 @@
             for (const [k, v] of Object.entries(sim.outputs)) ports[k] = { dir: 'output', width: v.length };
             postMessage({
               type: 'loaded', ports, groups: map.groups, stats: sim.stats, warnings: sim.warnings, hasClock,
-              vga: vga ? { pclk: vga.pclk ? vga.pclk.name : null, widths: vga.widths } : null,
+              vga: vga ? { pclk: vga.pclk ? vga.pclk.name : null, widths: vga.widths } : null, prints: sim.printFormats.length,
               ms: performance.now() - t0, signals: sim.signals.map(x => ({ name: x.name, width: x.width })),
               memories: sim.memories.filter(x => !x.name.includes('$')) // ROMs automáticas do Yosys ficam de fora.map(x => ({ name: x.name, width: x.width, size: x.size })),
             });
@@ -318,13 +331,13 @@
             limit = !!m.on; rtReset(); rateWin.length = 0;
             break;
           case 'pause':
-            running = false; post(); postVga(true); postWatch(true); postSchem(true);
+            running = false; post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
             break;
           case 'step':
             if (!sim) break;
             running = false;
             advance(m.cycles || 1);
-            post(); postVga(true); postWatch(true); postSchem(true);
+            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
             break;
           case 'stepFrame': {
             // avança até o próximo pulso de VS (no máximo 4 milhões de ciclos)
@@ -333,7 +346,7 @@
             const f0 = vga.dec.state.frames;
             let left = 4000000;
             while (vga.dec.state.frames === f0 && left > 0) { advance(CHUNK); left -= CHUNK; }
-            post(); postVga(true); postWatch(true); postSchem(true);
+            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
             if (vga.dec.state.frames === f0) postMessage({ type: 'note', text: 'Nenhum pulso de VS em 4 milhões de ciclos: o monitor não recebeu um quadro completo.' });
             break;
           }
@@ -341,7 +354,7 @@
             if (!sim) break;
             sim.init(); total = 0; rateWin.length = 0; cnt.fill(0); samples = 0; resetWave();
             if (vga) { vga.dec.reset(); vga.sampler.state.prev = 0; vga.sampler.state.phase = 0; vga.cycles = vga.samples = 0; }
-            post(); postVga(true); postWatch(true); postSchem(true);
+            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true);
             break;
         }
       } catch (e) {

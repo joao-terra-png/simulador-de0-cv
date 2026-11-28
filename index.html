@@ -7,7 +7,7 @@
 <meta name="description" content="Simulador da placa FPGA DE0-CV no navegador: abra os arquivos do lab (.sv/.v/.hex/.asm), edite e veja LEDs, displays, chaves, botões, VGA e o circuito funcionando.">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230b4a7a'/%3E%3Cpath d='M9 6h14l2 2-2 2H9L7 8zM9 22h14l2 2-2 2H9l-2-2zM9 14h14l2 2-2 2H9l-2-2z' fill='%23ff4b4b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/style.css?v=0.7.2">
+<link rel="stylesheet" href="css/style.css?v=0.7.5">
 </head>
 <body>
 <a class="skip" href="#view-placa">Pular para a placa</a>
@@ -110,6 +110,15 @@
         (Shift+clique trava o botão) · <kbd>Espaço</kbd> roda/pausa · <kbd>.</kbd> avança 1 ciclo · <kbd>F</kbd> avança 1 quadro VGA.
       </p>
       <div id="signals-host"></div>
+      <details id="console" class="console-panel" hidden>
+        <summary><h2>Console (<code>$display</code>)</h2> <span id="console-count" class="muted small"></span></summary>
+        <div class="console-tools">
+          <button id="console-clear" type="button" class="btn small">Limpar</button>
+          <label class="check small"><input type="checkbox" id="console-cycle" checked> mostrar o ciclo</label>
+          <span class="muted small">Só aparecem <code>$display</code>/<code>$write</code> dentro de <code>always @(posedge …)</code>.</span>
+        </div>
+        <pre id="console-out" class="console-out" tabindex="0" aria-label="Saída do console"></pre>
+      </details>
     </div>
     <div id="view-codigo" class="view" role="tabpanel" aria-labelledby="tab-codigo" tabindex="-1" hidden>
       <div id="files-host"></div>
@@ -127,22 +136,23 @@
   <a href="https://github.com/nturley/netlistsvg">netlistsvg</a>, no seu navegador: seus arquivos não saem do seu computador.
 </footer>
 
-<script src="sim/core.js?v=0.7.2"></script>
-<script src="sim/vga.js?v=0.7.2"></script>
-<script src="sim/rvasm.js?v=0.7.2"></script>
-<script src="js/examples.js?v=0.7.2"></script>
-<script src="js/errors.js?v=0.7.2"></script>
-<script src="js/zip.js?v=0.7.2"></script>
-<script src="js/markdown.js?v=0.7.2"></script>
-<script src="js/project.js?v=0.7.2"></script>
-<script src="js/workers.js?v=0.7.2"></script>
-<script src="js/board.js?v=0.7.2"></script>
-<script src="js/monitor.js?v=0.7.2"></script>
-<script src="js/signals.js?v=0.7.2"></script>
-<script src="js/editor.js?v=0.7.2"></script>
-<script src="js/files.js?v=0.7.2"></script>
-<script src="js/schematic.js?v=0.7.2"></script>
-<script src="js/tour.js?v=0.7.2"></script>
-<script src="js/app.js?v=0.7.2"></script>
+<script src="sim/core.js?v=0.7.5"></script>
+<script src="sim/vga.js?v=0.7.5"></script>
+<script src="sim/rvasm.js?v=0.7.5"></script>
+<script src="js/examples.js?v=0.7.5"></script>
+<script src="js/errors.js?v=0.7.5"></script>
+<script src="js/zip.js?v=0.7.5"></script>
+<script src="js/markdown.js?v=0.7.5"></script>
+<script src="js/project.js?v=0.7.5"></script>
+<script src="js/workers.js?v=0.7.5"></script>
+<script src="js/board.js?v=0.7.5"></script>
+<script src="js/monitor.js?v=0.7.5"></script>
+<script src="js/signals.js?v=0.7.5"></script>
+<script src="js/editor.js?v=0.7.5"></script>
+<script src="js/files.js?v=0.7.5"></script>
+<script src="js/schematic.js?v=0.7.5"></script>
+<script src="js/tour.js?v=0.7.5"></script>
+<script src="js/console.js?v=0.7.5"></script>
+<script src="js/app.js?v=0.7.5"></script>
 </body>
 </html>
