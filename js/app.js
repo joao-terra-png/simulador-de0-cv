@@ -315,14 +315,43 @@ endmodule
     st.synth.postMessage({ id: -st.schemSeq, tree: pl.tree, script: Core.yosysScript({ files: pl.sources, top: pl.top, defines: pl.defines, includeDirs: pl.includeDirs, schematic: true }) });
   }
 
+  // estimativa de recursos: outra síntese (sob demanda)
+  function requestResources() {
+    if (!st.lastPlan) return;
+    if (st.synthBusy) { st.resPending = true; $('res-status').textContent = 'Aguardando a síntese…'; return; }
+    ensureWorkers();
+    const pl = st.lastPlan;
+    st.synthBusy = true;
+    st.resSeq = (st.resSeq || 0) + 1;
+    $('res-status').textContent = 'Estimando…';
+    $('btn-res').disabled = true;
+    st.synth.postMessage({ id: -1e6 - st.resSeq, tree: pl.tree, script: Core.yosysScript({ files: pl.sources, top: pl.top, defines: pl.defines, includeDirs: pl.includeDirs, estimate: true }) });
+  }
+  // depois de uma síntese auxiliar (esquemático/estimativa), retoma o que ficou na fila
+  function resumeQueue() {
+    if (st.synthAgain) { st.synthAgain = false; synthesize(); return; }
+    if (st.schemPending && st.tab === 'circuito') { st.schemPending = false; requestSchematic(); return; }
+    if (st.resPending) { st.resPending = false; requestResources(); }
+  }
   function onSynthMessage(ev) {
     const m = ev.data;
+    if (m.id <= -1e6) { // resultado da estimativa de recursos
+      if (m.kind === 'status' || m.kind === 'progress') return;
+      st.synthBusy = false;
+      $('btn-res').disabled = false;
+      if (m.kind === 'done') {
+        try { DE0Resources.render($('res-out'), DE0Resources.estimate(JSON.parse(m.json), m.extra['coarse.stat'], m.extra['fine.stat'], st.lastPlan.top)); $('res-status').textContent = ''; }
+        catch (e) { $('res-status').textContent = 'Não foi possível estimar: ' + e.message; }
+      } else $('res-status').textContent = 'A estimativa falhou: ' + (m.message || '');
+      resumeQueue();
+      return;
+    }
     if (m.id < 0) { // resultado do esquemático
       if (m.kind === 'status' || m.kind === 'progress') return;
       st.synthBusy = false;
       if (m.id === -st.schemSeq && m.kind === 'done') schematic.setNetlist(JSON.parse(m.json), st.lastPlan.top);
       else if (m.kind === 'error') st.schemFor = -1;
-      if (st.synthAgain) { st.synthAgain = false; synthesize(); }
+      resumeQueue();
       return;
     }
     if (m.id !== st.synthId) return;
@@ -354,6 +383,9 @@ endmodule
     st.sim.postMessage({ type: 'load', json: m.json, top: st.top, inputs: board.inputValues() });
     if (st.synthAgain) { st.synthAgain = false; synthesize(); }
     else if (st.tab === 'circuito' || st.schemPending) { st.schemPending = false; if (st.tab === 'circuito') requestSchematic(); }
+    $('btn-res').disabled = false;
+    $('res-out').innerHTML = '';
+    if (st.resPending) { st.resPending = false; setTimeout(requestResources, 0); }
   }
 
   // ---------------- simulação ----------------
@@ -464,6 +496,7 @@ endmodule
   $('btn-new').addEventListener('click', guard(newProject));
   $('btn-restore').addEventListener('click', guard(openWorkspace));
   $('btn-synth').addEventListener('click', synthesize);
+  $('btn-res').addEventListener('click', requestResources);
   $('sel-top').addEventListener('change', () => { st.top = $('sel-top').value; synthesize(); });
   $('sel-prog').addEventListener('change', () => { if (st.project) synthesize(); });
   $('chk-sim').addEventListener('change', () => { saveSettings(); if (st.project) synthesize(); });

@@ -1194,10 +1194,15 @@ return { S, sample };`;
 
   // Script do Yosys usado no navegador e nos testes.
   // schematic: mantém a hierarquia (para desenhar o circuito módulo a módulo)
-  function yosysScript({ files, top, defines, includeDirs, schematic }) {
+  function yosysScript({ files, top, defines, includeDirs, schematic, estimate }) {
     const defs = (defines || []).map(d => ` -D${d}`).join('');
     const incs = (includeDirs || []).map(d => ` -I${d || '.'}`).join('');
     const q = f => (/[\s"]/.test(f) ? `"${f}"` : f);
+    if (estimate) { // estimativa de recursos: memórias preservadas, lógica em portas de 2 entradas
+      return [`read_verilog -sv${defs}${incs} ${files.map(q).join(' ')}`, `hierarchy -check -top ${top}`,
+        'proc', 'flatten', 'opt', 'wreduce', 'memory -nomap', 'opt_clean', 'write_json out.json', 'tee -q -o coarse.stat stat -json',
+        'techmap', 'opt -fast', 'opt_clean', 'tee -q -o fine.stat stat -json'].join('; ');
+    }
     const flow = schematic
       ? ['proc', 'opt', 'memory -nomap', 'opt_clean']
       : ['proc', 'flatten', 'opt_expr', 'opt_clean', 'opt', 'wreduce', 'memory -nomap', 'opt_clean'];

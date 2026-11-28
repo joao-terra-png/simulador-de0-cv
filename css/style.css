@@ -296,6 +296,14 @@ input[type="search"] { font: inherit; color: var(--text); background: var(--pane
 .dis-bad .dis-t { color: #7f8b99; }
 @media (max-width: 760px) { .cpu-body { grid-template-columns: 1fr; } }
 
+/* ---------------- recursos ---------------- */
+.res-panel { margin-bottom: .7rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: .3rem .8rem; }
+.res-panel > summary { cursor: pointer; font-weight: 650; padding: .2rem 0; }
+.res-table { border-collapse: collapse; font-size: .9rem; margin: .3rem 0; }
+.res-table th, .res-table td { padding: .2rem .7rem .2rem 0; text-align: left; border-bottom: 1px solid #222b36; }
+.res-table td { font-variant-numeric: tabular-nums; text-align: right; }
+.res-table thead th { color: var(--muted); }
+
 /* ---------------- console ---------------- */
 .console-panel { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .6rem; }
 .console-panel > summary { cursor: pointer; }

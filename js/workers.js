@@ -31,7 +31,10 @@
         });
         const raw = out['out.json'];
         const json = typeof raw === 'string' ? raw : dec.decode(raw);
-        postMessage({ id, kind: 'done', json, log, ms: performance.now() - t0 });
+        // outros arquivos gerados pelo script (ex.: estatísticas da estimativa de recursos)
+        const extra = {};
+        for (const [k, v] of Object.entries(out)) if (k !== 'out.json' && /.(json|txt|stat)$/.test(k)) extra[k] = typeof v === 'string' ? v : dec.decode(v);
+        postMessage({ id, kind: 'done', json, extra, log, ms: performance.now() - t0 });
       } catch (e) {
         postMessage({ id, kind: 'error', log, message: String((e && e.message) || e), ms: performance.now() - t0 });
       }
