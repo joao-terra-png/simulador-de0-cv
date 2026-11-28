@@ -1,0 +1,337 @@
+/*
+ * Web Workers criados a partir de Blob (funciona em http(s) e em file://).
+ *  - síntese: Yosys (WebAssembly) carregado do jsDelivr
+ *  - simulação: núcleo DE0SimCore rodando em laço contínuo
+ */
+(function () {
+  'use strict';
+  const YOSYS_URL = 'https://cdn.jsdelivr.net/npm/@yowasp/yosys@0.71.1284/gen/bundle.js';
+
+  function synthWorkerMain(YOSYS_URL) {
+    let runYosys = null;
+    self.onmessage = async (ev) => {
+      const { id, tree, script } = ev.data;
+      const dec = new TextDecoder();
+      let log = '';
+      const t0 = performance.now();
+      try {
+        if (!runYosys) {
+          postMessage({ id, kind: 'status', text: 'Carregando o Yosys…' });
+          try { ({ runYosys } = await import(YOSYS_URL)); }
+          catch (e) { throw new Error('Não foi possível baixar o Yosys do jsDelivr (sem internet?). ' + e.message); }
+        }
+        let last = -1;
+        const out = await runYosys(['-q', '-p', script], tree, {
+          stdout: b => { if (b) log += dec.decode(b, { stream: true }); },
+          stderr: b => { if (b) log += dec.decode(b, { stream: true }); },
+          fetchProgress: ({ totalLength, doneLength }) => {
+            const p = Math.floor(100 * doneLength / totalLength);
+            if (p !== last) { last = p; postMessage({ id, kind: 'progress', done: doneLength, total: totalLength }); }
+          },
+        });
+        const raw = out['out.json'];
+        const json = typeof raw === 'string' ? raw : dec.decode(raw);
+        postMessage({ id, kind: 'done', json, log, ms: performance.now() - t0 });
+      } catch (e) {
+        postMessage({ id, kind: 'error', log, message: String((e && e.message) || e), ms: performance.now() - t0 });
+      }
+    };
+  }
+
+
+  function simWorkerMain(Core, Vga) {
+    const BOARD_OUTS = ['LEDR', 'HEX0', 'HEX1', 'HEX2', 'HEX3', 'HEX4', 'HEX5'];
+    const CHUNK = 8192;
+    let sim = null, probe = null, map = null;
+    let running = false, total = 0, hasClock = false;
+    let cnt = null, samples = 0, lastPost = 0, lastVgaPost = 0, inner = 8;
+    // intervalo médio (em ciclos) entre leituras de LEDs/HEX: ~2000 leituras por quadro
+    // de tela bastam para o brilho; sorteado para não sincronizar com multiplexação
+    let every = 24;
+    const batch = () => (every >> 1) + (rand() % every);
+    let vga = null; // { sampler, dec, buf, pclk, cycles, samples }
+    const rateWin = [];
+    const chan = new MessageChannel();
+    chan.port1.onmessage = slice;
+    const schedule = () => chan.port2.postMessage(0);
+    let rs = 0x9e3779b9;
+    const rand = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return rs >>> 0; };
+
+    function setupBoard() {
+      const names = BOARD_OUTS.filter(n => sim.outputs[n]);
+      probe = sim.makeProbe(names.map(n => sim.outputs[n]));
+      const wIdx = [], bIdx = [], groups = [];
+      names.forEach((n, j) => {
+        const l = probe.layout[j];
+        groups.push({ name: n, start: wIdx.length, width: l.width });
+        for (let i = 0; i < l.width; i++) { wIdx.push(l.off + (i >>> 5)); bIdx.push(i & 31); }
+      });
+      map = { names, groups, wIdx: Int32Array.from(wIdx), bIdx: Int32Array.from(bIdx), nb: wIdx.length };
+      cnt = new Float64Array(map.nb);
+      samples = 0;
+    }
+
+    // Monitor VGA (se o top tiver VGA_HS e VGA_VS)
+    function setupVga() {
+      const o = sim.outputs;
+      vga = null;
+      if (!o.VGA_HS || !o.VGA_VS || !sim.inputs.CLOCK_50) return;
+      const pclk = Vga.findPixelClock(o, sim.signals);
+      const widths = ['VGA_R', 'VGA_G', 'VGA_B'].map(n => (o[n] ? o[n].length : 0));
+      vga = {
+        lists: [o.VGA_R, o.VGA_G, o.VGA_B, o.VGA_HS, o.VGA_VS], widths, pclk,
+        sampler: sim.makeSampler([o.VGA_R, o.VGA_G, o.VGA_B, o.VGA_HS, o.VGA_VS], pclk && pclk.bits, Vga.pack),
+        dec: Vga.createDecoder(widths), buf: new Uint32Array(CHUNK), cycles: 0, samples: 0, fallback: false,
+      };
+    }
+    function vgaRun(n) {
+      const k = vga.sampler.sample(n, vga.buf);
+      vga.dec.push(vga.buf, k);
+      vga.cycles += n; vga.samples += k;
+      // "clock de pixel" que nunca sobe: passa a amostrar a 25 MHz
+      if (!vga.fallback && vga.sampler.mode === 'edge' && vga.samples === 0 && vga.cycles > 200000) {
+        vga.fallback = true;
+        vga.sampler = sim.makeSampler(vga.lists, null, Vga.pack);
+        postMessage({ type: 'note', text: `O sinal ${vga.pclk.name} não está oscilando; o monitor passou a amostrar a 25 MHz.` });
+      }
+    }
+    // ---------- sinais observados e forma de onda ----------
+    let watch = null; // { items, probe, stride, cur }
+    const wave = { on: false, depth: 512, buf: null, pos: 0, lastSent: 0 };
+    function setupWatch(names) {
+      watch = null;
+      if (!sim || !names || !names.length) { wave.buf = null; return; }
+      const sigMap = new Map(sim.signals.map(s => [s.name, s]));
+      const items = [], lists = [];
+      for (const nm of names) {
+        const s = sigMap.get(nm);
+        if (s) { items.push({ name: nm, width: s.width, kind: 'sig', li: lists.length }); lists.push(s.bits); continue; }
+        const m = nm.match(/^(.*)\[(\d+)\]$/);
+        const mem = m && sim.memories.find(x => x.name === m[1]);
+        if (mem && +m[2] < mem.size) items.push({ name: nm, width: mem.width, kind: 'mem', mem, idx: +m[2] });
+      }
+      let stride = 0;
+      for (const it of items) { it.off = stride; it.words = Math.max(1, Math.ceil(it.width / 32)); stride += it.words; }
+      watch = { items, probe: lists.length ? sim.makeProbe(lists) : null, stride, cur: new Uint32Array(Math.max(1, stride)) };
+      resetWave();
+    }
+    function resetWave() {
+      wave.pos = 0;
+      wave.buf = watch && watch.stride ? new Uint32Array(wave.depth * watch.stride) : null;
+    }
+    function readWatch(dst, pos) {
+      const o = watch.probe ? watch.probe.read() : null;
+      for (const it of watch.items) {
+        if (it.kind === 'sig') { const l = watch.probe.layout[it.li]; for (let k = 0; k < it.words; k++) dst[pos + it.off + k] = o[l.off + k]; }
+        else for (let k = 0; k < it.words; k++) dst[pos + it.off + k] = it.mem.data[it.idx * it.words + k];
+      }
+    }
+    const recording = () => wave.on && wave.buf && watch && watch.stride > 0;
+    // um ciclo com gravação da forma de onda (valores depois do ciclo completo)
+    function cycleRec() {
+      if (vga) vgaRun(1); else sim.run(1);
+      total++;
+      readWatch(wave.buf, (wave.pos % wave.depth) * watch.stride);
+      wave.pos++;
+    }
+    function postWatch(force) {
+      if (!watch || !watch.items.length) return;
+      readWatch(watch.cur, 0);
+      const msg = { type: 'watch', values: watch.cur.slice(), items: watch.items.map(({ name, width, off, words }) => ({ name, width, off, words })), stride: watch.stride, cycles: total };
+      const now = performance.now();
+      if (recording() && (force || now - wave.lastSent > 250)) {
+        wave.lastSent = now;
+        const n = Math.min(wave.pos, wave.depth), st = watch.stride, out = new Uint32Array(n * st);
+        const first = wave.pos - n;
+        for (let i = 0; i < n; i++) { const src = ((first + i) % wave.depth) * st; out.set(wave.buf.subarray(src, src + st), i * st); }
+        msg.wave = { data: out, count: n, endCycle: total };
+        postMessage(msg, [msg.values.buffer, out.buffer]);
+      } else postMessage(msg, [msg.values.buffer]);
+    }
+
+    // avança n ciclos (com o monitor, se houver)
+    function advance(n) {
+      if (recording()) { for (let i = 0; i < n; i++) cycleRec(); return; }
+      while (n > 0) {
+        const c = Math.min(n, CHUNK);
+        if (vga) vgaRun(c); else sim.run(c);
+        total += c; n -= c;
+      }
+    }
+    function vgaInfo() {
+      if (!vga) return null;
+      const i = vga.dec.info();
+      i.pclk = vga.sampler.mode === 'edge' ? vga.pclk.name : null;
+      return i;
+    }
+    function postVga(force) {
+      if (!vga) return;
+      const info = vgaInfo();
+      let pixels = null;
+      if (vga.dec.dirty || force) { pixels = vga.dec.fb.slice(); vga.dec.clean(); }
+      postMessage({ type: 'vga', info, pixels }, pixels ? [pixels.buffer] : []);
+    }
+
+    function sampleOnce() {
+      const o = probe.read(), w = map.wIdx, b = map.bIdx;
+      for (let t = 0; t < map.nb; t++) cnt[t] += (o[w[t]] >>> b[t]) & 1;
+      samples++;
+    }
+    function rate() {
+      if (!running || rateWin.length < 2) return 0;
+      const a = rateWin[0], z = rateWin[rateWin.length - 1];
+      return z[0] > a[0] ? (z[1] - a[1]) / (z[0] - a[0]) / 1000 : 0;
+    }
+    function post() {
+      if (!map) return;
+      const lv = new Float32Array(map.nb);
+      if (running && samples > 0) {
+        for (let t = 0; t < map.nb; t++) lv[t] = cnt[t] / samples;
+        cnt.fill(0); samples = 0;
+      } else {
+        const o = probe.read();
+        for (let t = 0; t < map.nb; t++) lv[t] = (o[map.wIdx[t]] >>> map.bIdx[t]) & 1;
+      }
+      postMessage({ type: 'frame', levels: lv, cycles: total, running, mhz: rate(), osc: sim.ctx.oscHits }, [lv.buffer]);
+    }
+    // Limite de tempo real: no máximo 50.000 ciclos por milissegundo (50 MHz).
+    let limit = true, rtT = 0, rtC = 0;
+    const rtReset = () => { rtT = performance.now(); rtC = total; };
+    const budget = now => (now - rtT) * 50000 - (total - rtC); // ciclos que ainda podem rodar
+    function track(now) {
+      const r = rate(); // MHz = ciclos por µs
+      if (r > 0) every = Math.max(8, Math.min(8192, Math.round(r * 33000 / 2000)));
+      rateWin.push([now, total]);
+      while (rateWin.length > 2 && now - rateWin[0][0] > 1000) rateWin.shift();
+      if (now - lastPost > 33) { lastPost = now; post(); }
+      if (vga && now - lastVgaPost > 33) { lastVgaPost = now; postVga(false); }
+      if (watch && now - lastWatchPost > 100) { lastWatchPost = now; postWatch(false); }
+    }
+    let lastWatchPost = 0;
+    function slice() {
+      if (!running || !sim) return;
+      const t0 = performance.now();
+      let now = t0;
+      if (limit) {
+        if (budget(now) > 2.5e6) { rtT = now - 50; rtC = total; } // simulação lenta: não acumula atraso
+        if (budget(now) <= 0) { track(now); setTimeout(schedule, 2); return; }
+      }
+      do {
+        const t1 = now;
+        if (recording()) {
+          for (let i = 0; i < inner; i++) { const n = batch(); for (let j = 0; j < n; j++) cycleRec(); sampleOnce(); }
+        } else {
+          for (let i = 0; i < inner; i++) {
+            const n = batch();
+            if (vga) vgaRun(n); else sim.run(n);
+            total += n;
+            sampleOnce();
+          }
+        }
+        now = performance.now();
+        // ajusta o tamanho do lote para ~2 ms entre leituras do relógio
+        const dt = now - t1;
+        if (dt < 1 && inner < 4096) inner *= 2; else if (dt > 4 && inner > 1) inner >>= 1;
+      } while (now - t0 < 14 && !(limit && budget(now) <= 0));
+      track(now);
+      schedule();
+    }
+
+    self.onmessage = (ev) => {
+      const m = ev.data;
+      try {
+        switch (m.type) {
+          case 'load': {
+            running = false;
+            sim = null;
+            const t0 = performance.now();
+            const s = Core.compile(JSON.parse(m.json), { top: m.top });
+            for (const [k, v] of Object.entries(m.inputs || {})) s.setInput(k, v);
+            s.init();
+            sim = s; total = 0; rateWin.length = 0;
+            hasClock = !!sim.inputs.CLOCK_50;
+            setupBoard();
+            setupVga();
+            watch = null; wave.buf = null;
+            const ports = {};
+            for (const [k, v] of Object.entries(sim.inputs)) ports[k] = { dir: 'input', width: v.width };
+            for (const [k, v] of Object.entries(sim.outputs)) ports[k] = { dir: 'output', width: v.length };
+            postMessage({
+              type: 'loaded', ports, groups: map.groups, stats: sim.stats, warnings: sim.warnings, hasClock,
+              vga: vga ? { pclk: vga.pclk ? vga.pclk.name : null, widths: vga.widths } : null,
+              ms: performance.now() - t0, signals: sim.signals.map(x => ({ name: x.name, width: x.width })),
+              memories: sim.memories.filter(x => !x.name.includes('$')) // ROMs automáticas do Yosys ficam de fora.map(x => ({ name: x.name, width: x.width, size: x.size })),
+            });
+            post();
+            postVga(true);
+            break;
+          }
+          case 'input':
+            if (!sim) break;
+            sim.setInput(m.name, m.value);
+            if (!running) { sim.settle(); post(); postWatch(true); }
+            break;
+          case 'run':
+            if (!sim) break;
+            if (!hasClock) { post(); break; }
+            if (!running) { running = true; rateWin.length = 0; lastPost = 0; cnt.fill(0); samples = 0; rtReset(); schedule(); }
+            break;
+          case 'watch':
+            if (!sim) break;
+            setupWatch(m.names);
+            postWatch(true);
+            break;
+          case 'wave':
+            wave.on = !!m.on;
+            if (m.depth) wave.depth = Math.max(16, Math.min(8192, m.depth | 0));
+            resetWave();
+            postWatch(true);
+            break;
+          case 'limit':
+            limit = !!m.on; rtReset(); rateWin.length = 0;
+            break;
+          case 'pause':
+            running = false; post(); postVga(true); postWatch(true);
+            break;
+          case 'step':
+            if (!sim) break;
+            running = false;
+            advance(m.cycles || 1);
+            post(); postVga(true); postWatch(true);
+            break;
+          case 'stepFrame': {
+            // avança até o próximo pulso de VS (no máximo 4 milhões de ciclos)
+            if (!sim || !vga) break;
+            running = false;
+            const f0 = vga.dec.state.frames;
+            let left = 4000000;
+            while (vga.dec.state.frames === f0 && left > 0) { advance(CHUNK); left -= CHUNK; }
+            post(); postVga(true); postWatch(true);
+            if (vga.dec.state.frames === f0) postMessage({ type: 'note', text: 'Nenhum pulso de VS em 4 milhões de ciclos: o monitor não recebeu um quadro completo.' });
+            break;
+          }
+          case 'reset':
+            if (!sim) break;
+            sim.init(); total = 0; rateWin.length = 0; cnt.fill(0); samples = 0; resetWave();
+            if (vga) { vga.dec.reset(); vga.sampler.state.prev = 0; vga.sampler.state.phase = 0; vga.cycles = vga.samples = 0; }
+            post(); postVga(true); postWatch(true);
+            break;
+        }
+      } catch (e) {
+        running = false;
+        postMessage({ type: 'error', message: String((e && e.message) || e), unsupported: e && e.unsupported });
+      }
+    };
+  }
+
+  function blobWorker(code) {
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    return new Worker(url); // worker "clássico": o tipo module não funciona em file://
+  }
+
+  window.DE0Workers = {
+    YOSYS_URL,
+    createSynth: () => blobWorker(`(${synthWorkerMain})(${JSON.stringify(YOSYS_URL)});`),
+    createSim: () => blobWorker(`${DE0SimCore}\n${DE0Vga}\n(${simWorkerMain})(DE0SimCore(), DE0Vga());`),
+  };
+})();

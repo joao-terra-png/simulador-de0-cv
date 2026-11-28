@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova de conceito: Yosys no navegador</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 1.5rem; max-width: 60rem; background: #111; color: #eee; }
+  textarea, pre { width: 100%; box-sizing: border-box; font: 13px/1.35 ui-monospace, Consolas, monospace; background: #1c1c1c; color: #eee; border: 1px solid #555; padding: .5rem; }
+  textarea { height: 14rem; }
+  pre { max-height: 22rem; overflow: auto; white-space: pre-wrap; }
+  button { font: inherit; padding: .4rem 1rem; }
+  button:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  #status { font-weight: 600; }
+  .ok { color: #7ee787; } .err { color: #ff7b72; }
+</style>
+</head>
+<body>
+<h1>Prova de conceito: Yosys (WebAssembly) num Web Worker</h1>
+<p>Na primeira vez, baixa ~25 MB do jsDelivr (depois fica em cache do navegador).</p>
+<label for="src">Código (top.sv)</label>
+<textarea id="src">module top(input CLOCK_50, input [3:0] KEY, input [9:0] SW, output reg [9:0] LEDR);
+  reg [23:0] cnt = 0;
+  reg [7:0] mem [0:15];
+  initial $readmemh("dados.hex", mem);
+  always @(posedge CLOCK_50) begin
+    cnt <= cnt + 1;
+    LEDR <= {cnt[23:22], mem[SW[3:0]]};
+  end
+endmodule</textarea>
+<p><button id="run">Sintetizar</button> <span id="status" role="status" aria-live="polite">parado</span></p>
+<h2>Log</h2>
+<pre id="log"></pre>
+<h2>Resumo do JSON</h2>
+<pre id="out"></pre>
+
+<script type="text/plain" id="worker-src">
+const YOSYS_URL = 'https://cdn.jsdelivr.net/npm/@yowasp/yosys@0.71.1284/gen/bundle.js';
+let runYosys = null;
+self.onmessage = async (ev) => {
+  const { files, script } = ev.data;
+  const t0 = performance.now();
+  try {
+    if (!runYosys) {
+      postMessage({ kind: 'log', text: 'importando ' + YOSYS_URL });
+      ({ runYosys } = await import(YOSYS_URL));
+      postMessage({ kind: 'log', text: 'import ok em ' + Math.round(performance.now() - t0) + ' ms' });
+    }
+    let stderr = '', stdout = '';
+    const dec = new TextDecoder();
+    const t1 = performance.now();
+    let lastPct = -1;
+    const out = await runYosys(['-q', '-p', script], files, {
+      stdout: b => { if (b) stdout += dec.decode(b, { stream: true }); },
+      stderr: b => { if (b) stderr += dec.decode(b, { stream: true }); },
+      fetchProgress: ({ totalLength, doneLength }) => {
+        const pct = Math.floor(100 * doneLength / totalLength);
+        if (pct !== lastPct && pct % 10 === 0) { lastPct = pct; postMessage({ kind: 'log', text: `baixando yosys: ${pct}% de ${(totalLength / 1e6).toFixed(1)} MB` }); }
+      },
+    });
+    const raw = out['out.json'];
+    const json = typeof raw === 'string' ? raw : dec.decode(raw);
+    postMessage({ kind: 'done', json, stdout, stderr, ms: Math.round(performance.now() - t1), total: Math.round(performance.now() - t0) });
+  } catch (e) {
+    postMessage({ kind: 'error', text: String(e && e.stack || e), files: e && e.files ? Object.keys(e.files) : null });
+  }
+};
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = t => { $('log').textContent += t + '\n'; };
+let worker;
+function makeWorker() {
+  const code = $('worker-src').textContent;
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+  const w = new Worker(url);
+  w.onerror = e => { log('ERRO no worker: ' + (e.message || e)); $('status').textContent = 'erro'; $('status').className = 'err'; };
+  w.onmessage = ev => {
+    const m = ev.data;
+    if (m.kind === 'log') log(m.text);
+    else if (m.kind === 'error') { log('ERRO: ' + m.text); $('status').textContent = 'erro'; $('status').className = 'err'; }
+    else if (m.kind === 'done') {
+      log(`síntese: ${m.ms} ms (total com carga: ${m.total} ms)`);
+      if (m.stderr) log('stderr:\n' + m.stderr);
+      const j = JSON.parse(m.json);
+      const mod = j.modules.top;
+      const lines = [`origem da página: ${location.protocol}`, `bytes do JSON: ${m.json.length}`, 'portas: ' + Object.entries(mod.ports).map(([n, p]) => `${p.direction} ${n}[${p.bits.length}]`).join(', '), 'células:'];
+      for (const [n, c] of Object.entries(mod.cells)) {
+        let extra = '';
+        if (c.type === '$mem_v2') {
+          const init = c.parameters.INIT;
+          const w = parseInt(c.parameters.WIDTH, 2);
+          const words = [];
+          for (let i = 0; i < 4; i++) words.push(parseInt(init.slice(init.length - (i + 1) * w, init.length - i * w), 2).toString(16));
+          extra = `  ← INIT (primeiras palavras): ${words.join(' ')}`;
+        }
+        lines.push(`  ${c.type}  ${n}${extra}`);
+      }
+      $('out').textContent = lines.join('\n');
+      $('status').textContent = 'ok'; $('status').className = 'ok';
+      window.__poc = { ok: true, ms: m.ms, total: m.total, protocol: location.protocol, summary: lines };
+    }
+  };
+  return w;
+}
+$('run').onclick = () => {
+  worker ||= makeWorker();
+  $('status').textContent = 'rodando…'; $('status').className = '';
+  worker.postMessage({
+    files: { 'top.sv': $('src').value, 'dados.hex': '0a\n0b\n0c\n0d\n' },
+    script: 'read_verilog -sv -DSIM top.sv; hierarchy -check -top top; proc; flatten; opt; memory -nomap; opt_clean; write_json out.json',
+  });
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+.claude/
+# labs com o processador de cada aluno e o simulador de referência ficam fora do repositório
+labs/
+Simulador VGA RISC-V.html
