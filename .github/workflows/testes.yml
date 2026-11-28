@@ -27,6 +27,16 @@ jobs:
       # simulador comparado ao iverilog, montador, VGA, arquivos, console, recursos,
       # esquemático e interface no Chrome (os labs não estão no repositório e são pulados)
       - name: Rodar os testes
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee testes.log
         env:
           BROWSER: /usr/bin/google-chrome
+
+      # mostra as verificações que falharam no resumo da execução (e no e-mail do GitHub)
+      - name: Resumo das falhas
+        if: failure()
+        run: |
+          linhas=$(grep -E '✗|Error|error:|não encontrado|DIFERENÇAS|mismatch' testes.log | head -10)
+          [ -z "$linhas" ] && linhas=$(tail -n 10 testes.log)
+          echo "$linhas" | while IFS= read -r l; do echo "::error title=Teste falhou::$l"; done
