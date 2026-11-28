@@ -373,7 +373,7 @@
             break;
           case 'wave':
             wave.on = !!m.on;
-            if (m.depth) wave.depth = Math.max(16, Math.min(8192, m.depth | 0));
+            if (m.depth) wave.depth = Math.max(16, Math.min(65536, m.depth | 0));
             resetWave();
             postWatch(true); postSchem(true);
             break;

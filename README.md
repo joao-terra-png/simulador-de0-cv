@@ -34,7 +34,11 @@ de código aberto usada em projetos profissionais.
 - **Ver o circuito** gerado a partir do Verilog (aba *Circuito*), com os fios coloridos pelo
   valor durante a simulação e a hierarquia navegável (clique num submódulo para entrar nele).
 - **Acompanhar sinais internos** — inclusive os registradores do RISC-V — com valor atual e
-  forma de onda dos últimos ciclos, que pode ser baixada em **VCD** para abrir no GTKWave.
+  forma de onda dos últimos ciclos.
+- **Ver as formas de onda** na aba *Ondas*, um visualizador no estilo do Surfer/GTKWave: zoom,
+  cursor e marcador (com a diferença de tempo), pulo para a próxima transição e valores em
+  hex, decimal, binário ou ASCII. Ele também **abre arquivos .vcd**, como os gerados por um
+  testbench no iverilog (com X e Z), e a gravação pode ser baixada em VCD.
 - **Ver o processador RISC-V por dentro**: registradores com os nomes da ABI (`a0`, `sp`…) e
   as instruções em volta do PC, desmontadas.
 - **Montar o programa do RISC-V**: se a pasta tiver `riscv.asm`, o `riscv.hex` é gerado no
@@ -115,6 +119,25 @@ exemplo `cpu.PC` ou `cpu.state` — e também palavras de memórias, como `cpu.R
 (o registrador `a0`). Marque **Gravar forma de onda** para ver os últimos ciclos e passe o
 mouse para ler os valores de cada ciclo. **Baixar VCD** salva a forma de onda gravada para
 abrir no [GTKWave](https://gtkwave.sourceforge.net/) ou no Surfer.
+
+### Formas de onda (aba Ondas)
+
+![Visualizador de formas de onda](docs/img/ondas.png)
+
+Ao abrir a aba **Ondas**, a gravação da simulação é ligada e os sinais escolhidos (os mesmos do
+painel *Sinais internos*) aparecem ciclo a ciclo — até 65.536 ciclos. Procure e adicione sinais
+na lista à esquerda, arraste os nomes para reordenar e troque o formato de cada um.
+
+| Ação | Como |
+|---|---|
+| Cursor / marcador | clique / <kbd>Shift</kbd>+clique (a diferença de tempo aparece em cima) |
+| Zoom | <kbd>Ctrl</kbd>+roda do mouse, <kbd>+</kbd>/<kbd>−</kbd> ou os botões; **Ajustar** mostra tudo |
+| Mover no tempo | arrastar o gráfico ou <kbd>Shift</kbd>+roda |
+| Próxima/anterior transição do sinal selecionado | <kbd>→</kbd>/<kbd>←</kbd> (com o gráfico em foco) |
+| Abrir um .vcd | **Abrir VCD…** ou arraste o arquivo para a aba |
+
+Para ver um testbench seu, adicione `$dumpfile("tb.vcd"); $dumpvars(0, tb);` no `initial` do
+testbench, rode no iverilog e abra o `tb.vcd` aqui.
 
 ### Circuito e recursos
 

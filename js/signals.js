@@ -27,7 +27,7 @@
     }
   }
 
-  function createSignals(host, send) {
+  function createSignals(host, send, hooks = {}) {
     host.innerHTML = `
       <details class="signals" id="sig-details">
         <summary><h2>Sinais internos e forma de onda</h2></summary>
@@ -53,6 +53,8 @@
                 <option value="256" selected>últimos 256 ciclos</option>
                 <option value="1024">últimos 1.024 ciclos</option>
                 <option value="4096">últimos 4.096 ciclos</option>
+                <option value="16384">últimos 16.384 ciclos</option>
+                <option value="65536">últimos 65.536 ciclos</option>
               </select>
               <button type="button" id="wave-vcd" class="btn small" disabled title="Arquivo .vcd para abrir no GTKWave ou no Surfer">Baixar VCD</button>
               <span class="muted small">Gravar deixa a simulação mais lenta (um valor por ciclo do CLOCK_50).</span>
@@ -78,7 +80,7 @@
       if (!storageKey) return;
       try { localStorage.setItem(storageKey, JSON.stringify(watched.map(w => ({ name: w.name, fmt: w.fmt })))); } catch (_) { /* privado */ }
     }
-    function sendWatch() { send({ type: 'watch', names: watched.map(w => w.name) }); save(); renderRows(); }
+    function sendWatch() { lastWave = null; send({ type: 'watch', names: watched.map(w => w.name) }); save(); renderRows(); if (hooks.onRows) hooks.onRows(); }
 
     function configure(signals, memories, key) {
       all = signals.slice();
@@ -163,6 +165,7 @@
     }
 
     function itemFor(w) { return last && last.items.find(it => it.name === w.name); }
+    function waveItem(w) { return lastWave && lastWave.items && lastWave.items.find(it => it.name === w.name); }
     function paintValues() {
       if (!last) return;
       rows.querySelectorAll('.sig-val').forEach(td => {
@@ -210,10 +213,10 @@
         c.fillStyle = '#e8edf2'; c.textAlign = 'left';
         const short = w.name.length > 22 ? '…' + w.name.slice(-21) : w.name;
         c.fillText(short, 6, mid);
-        if (!n || !last) return;
-        const it = itemFor(w);
+        if (!n) return;
+        const it = waveItem(w);
         if (!it) return;
-        const st = last.stride;
+        const st = wv.stride;
         const val = i => { let v = 0; for (let k = it.words - 1; k >= 0; k--) v = v * 4294967296 + (wv.data[i * st + it.off + k] >>> 0); return v; };
         c.strokeStyle = it.width === 1 ? '#6fdc8c' : '#5aa9ff';
         c.lineWidth = 1.5;
@@ -244,7 +247,7 @@
         const x = xOf(i) + Math.max(0.5, plotW / n / 2);
         c.fillStyle = 'rgba(255, 213, 74, .8)'; c.fillRect(x, top - 2, 1, H - top);
         const cyc = wv.endCycle - n + 1 + i;
-        const parts = watched.map(w => { const it = itemFor(w); return it ? `${w.name} = ${fmtValue(wv.data, i * last.stride + it.off, it.words, it.width, w.fmt)}` : null; }).filter(Boolean);
+        const parts = watched.map(w => { const it = waveItem(w); return it ? `${w.name} = ${fmtValue(wv.data, i * wv.stride + it.off, it.words, it.width, w.fmt)}` : null; }).filter(Boolean);
         $('wave-cursor').textContent = `Ciclo ${cyc.toLocaleString('pt-BR')}: ${parts.join(' · ')}`;
       } else $('wave-cursor').textContent = n ? `Ciclos ${(wv.endCycle - n + 1).toLocaleString('pt-BR')} a ${wv.endCycle.toLocaleString('pt-BR')}. Passe o mouse (ou toque) para ver os valores.` : '';
       canvas.setAttribute('aria-label', `Forma de onda de ${watched.length} sinal(is) nos últimos ${n} ciclos. Os valores atuais estão na tabela acima.`);
@@ -256,7 +259,7 @@
 
     function update(m) {
       last = m;
-      if (m.wave) lastWave = m.wave;
+      if (m.wave) { lastWave = Object.assign(m.wave, { items: m.items, stride: m.stride }); if (hooks.onWave) hooks.onWave(); }
       $('wave-vcd').disabled = !(lastWave && lastWave.count && $('wave-on').checked);
       paintValues();
       if (m.wave || !$('wave-on').checked) drawWave();
@@ -266,16 +269,16 @@
     search.addEventListener('keydown', e => {
       if (e.key === 'Enter') { const f = findSignal(search.value.trim()); if (f && !watched.some(w => w.name === f.name)) { watched.push({ name: f.name, width: f.width, fmt: 'hex' }); sendWatch(); renderList(); } }
     });
-    $('wave-on').addEventListener('change', () => { lastWave = null; send({ type: 'wave', on: $('wave-on').checked, depth: +$('wave-depth').value }); drawWave(); });
-    $('wave-depth').addEventListener('change', () => { lastWave = null; send({ type: 'wave', on: $('wave-on').checked, depth: +$('wave-depth').value }); });
+    $('wave-on').addEventListener('change', () => { lastWave = null; send({ type: 'wave', on: $('wave-on').checked, depth: +$('wave-depth').value }); drawWave(); if (hooks.onWave) hooks.onWave(); });
+    $('wave-depth').addEventListener('change', () => { lastWave = null; send({ type: 'wave', on: $('wave-on').checked, depth: +$('wave-depth').value }); if (hooks.onWave) hooks.onWave(); });
     window.addEventListener('resize', () => drawWave());
 
     // VCD (Value Change Dump): cada amostra é o fim de um ciclo do CLOCK_50 (20 ns)
     function toVcd() {
       const wv = lastWave;
-      if (!wv || !wv.count || !last) return null;
-      const st = last.stride, n = wv.count, first = wv.endCycle - n + 1;
-      const vars = watched.map((w, i) => ({ w, it: itemFor(w), id: vcdId(i) })).filter(v => v.it);
+      if (!wv || !wv.count) return null;
+      const st = wv.stride, n = wv.count, first = wv.endCycle - n + 1;
+      const vars = watched.map((w, i) => ({ w, it: waveItem(w), id: vcdId(i) })).filter(v => v.it);
       const bits = (v, i) => {
         let s = '';
         for (let b = v.it.width - 1; b >= 0; b--) s += (wv.data[i * st + v.it.off + (b >>> 5)] >>> (b & 31)) & 1;
@@ -296,7 +299,7 @@
       return out + `#${(first + n) * 20}\n`;
     }
     function vcdId(i) { let s = ''; do { s += String.fromCharCode(33 + (i % 94)); i = Math.floor(i / 94) - 1; } while (i >= 0); return s; }
-    $('wave-vcd').addEventListener('click', () => {
+    function downloadVcd() {
       const text = toVcd();
       if (!text) return;
       const a = document.createElement('a');
@@ -304,9 +307,39 @@
       a.download = 'forma-de-onda.vcd';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    });
+    }
+    $('wave-vcd').addEventListener('click', downloadVcd);
 
-    return { configure, update, toVcd, get watched() { return watched; }, get snapshot() { return { last, wave: lastWave }; }, add(name) { const f = findSignal(name); if (f && !watched.some(w => w.name === name)) { watched.push({ name, width: f.width, fmt: f.width === 1 ? 'bin' : 'hex' }); sendWatch(); renderList(); } return !!f; } };
+    // gravação no formato do visualizador da aba Ondas (sim/vcd.js)
+    let traceCache = null;
+    function trace() {
+      const wv = lastWave;
+      if (!wv || !wv.count || !wv.items || !window.DE0Vcd) return null;
+      if (traceCache && traceCache.src === wv) return traceCache.tr;
+      const items = watched.map(w => waveItem(w)).filter(Boolean);
+      const tr = window.DE0Vcd.fromSamples({ items, data: wv.data, stride: wv.stride, count: wv.count, firstCycle: wv.endCycle - wv.count + 1 });
+      traceCache = { src: wv, tr };
+      return tr;
+    }
+    function addWatch(name) {
+      const f = findSignal(name);
+      if (f && !watched.some(w => w.name === name)) { watched.push({ name, width: f.width, fmt: f.width === 1 ? 'bin' : 'hex' }); sendWatch(); renderList(); }
+      return !!f;
+    }
+    function removeWatch(name) { const i = watched.findIndex(w => w.name === name); if (i >= 0) { watched.splice(i, 1); sendWatch(); renderList(); } }
+    function moveWatch(i, j) { if (i === j || !watched[i] || j < 0 || j >= watched.length) return; const [w] = watched.splice(i, 1); watched.splice(j, 0, w); sendWatch(); }
+    function setFmt(name, fmt) { const w = watched.find(x => x.name === name); if (w) { w.fmt = fmt; save(); renderRows(); drawWave(); } }
+    function recording() { return { on: $('wave-on').checked, depth: +$('wave-depth').value }; }
+    function setRecording(on, depth) {
+      $('wave-on').checked = !!on;
+      if (depth) $('wave-depth').value = String(depth);
+      lastWave = null;
+      send({ type: 'wave', on: !!on, depth: +$('wave-depth').value });
+      drawWave();
+      if (hooks.onWave) hooks.onWave();
+    }
+
+    return { configure, update, toVcd, downloadVcd, trace, recording, setRecording, add: addWatch, remove: removeWatch, move: moveWatch, setFmt, findSignal, get all() { return all; }, get watched() { return watched; }, get snapshot() { return { last, wave: lastWave }; } };
   }
 
   window.DE0Signals = { createSignals, fmtValue };

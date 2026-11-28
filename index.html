@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b4a7a">
 <link rel="apple-touch-icon" href="icons/icone.svg">
-<link rel="stylesheet" href="css/style.css?v=0.10.0">
+<link rel="stylesheet" href="css/style.css?v=0.11.0">
 </head>
 <body>
 <a class="skip" href="#view-placa">Pular para a placa</a>
@@ -101,6 +101,7 @@
       <button type="button" role="tab" id="tab-placa" aria-controls="view-placa" aria-selected="true">Placa</button>
       <button type="button" role="tab" id="tab-codigo" aria-controls="view-codigo" aria-selected="false" tabindex="-1">Código</button>
       <button type="button" role="tab" id="tab-circuito" aria-controls="view-circuito" aria-selected="false" tabindex="-1">Circuito</button>
+      <button type="button" role="tab" id="tab-ondas" aria-controls="view-ondas" aria-selected="false" tabindex="-1">Ondas</button>
     </div>
 
     <div id="view-placa" class="view" role="tabpanel" aria-labelledby="tab-placa" tabindex="-1">
@@ -146,6 +147,9 @@
       </details>
       <div id="schematic-host"></div>
     </div>
+    <div id="view-ondas" class="view" role="tabpanel" aria-labelledby="tab-ondas" tabindex="-1" hidden>
+      <div id="waves-host"></div>
+    </div>
     <p id="env-info" class="muted small"></p>
   </section>
 </main>
@@ -156,27 +160,29 @@
   <a href="https://github.com/nturley/netlistsvg">netlistsvg</a>, no seu navegador: seus arquivos não saem do seu computador.
 </footer>
 
-<script src="sim/core.js?v=0.10.0"></script>
-<script src="sim/vga.js?v=0.10.0"></script>
-<script src="sim/rvasm.js?v=0.10.0"></script>
-<script src="sim/rvdis.js?v=0.10.0"></script>
-<script src="js/examples.js?v=0.10.0"></script>
-<script src="js/errors.js?v=0.10.0"></script>
-<script src="js/zip.js?v=0.10.0"></script>
-<script src="js/share.js?v=0.10.0"></script>
-<script src="js/markdown.js?v=0.10.0"></script>
-<script src="js/project.js?v=0.10.0"></script>
-<script src="js/workers.js?v=0.10.0"></script>
-<script src="js/board.js?v=0.10.0"></script>
-<script src="js/monitor.js?v=0.10.0"></script>
-<script src="js/signals.js?v=0.10.0"></script>
-<script src="js/editor.js?v=0.10.0"></script>
-<script src="js/files.js?v=0.10.0"></script>
-<script src="js/schematic.js?v=0.10.0"></script>
-<script src="js/tour.js?v=0.10.0"></script>
-<script src="js/console.js?v=0.10.0"></script>
-<script src="js/cpu.js?v=0.10.0"></script>
-<script src="js/resources.js?v=0.10.0"></script>
-<script src="js/app.js?v=0.10.0"></script>
+<script src="sim/core.js?v=0.11.0"></script>
+<script src="sim/vga.js?v=0.11.0"></script>
+<script src="sim/rvasm.js?v=0.11.0"></script>
+<script src="sim/rvdis.js?v=0.11.0"></script>
+<script src="sim/vcd.js?v=0.11.0"></script>
+<script src="js/examples.js?v=0.11.0"></script>
+<script src="js/errors.js?v=0.11.0"></script>
+<script src="js/zip.js?v=0.11.0"></script>
+<script src="js/share.js?v=0.11.0"></script>
+<script src="js/markdown.js?v=0.11.0"></script>
+<script src="js/project.js?v=0.11.0"></script>
+<script src="js/workers.js?v=0.11.0"></script>
+<script src="js/board.js?v=0.11.0"></script>
+<script src="js/monitor.js?v=0.11.0"></script>
+<script src="js/signals.js?v=0.11.0"></script>
+<script src="js/waves.js?v=0.11.0"></script>
+<script src="js/editor.js?v=0.11.0"></script>
+<script src="js/files.js?v=0.11.0"></script>
+<script src="js/schematic.js?v=0.11.0"></script>
+<script src="js/tour.js?v=0.11.0"></script>
+<script src="js/console.js?v=0.11.0"></script>
+<script src="js/cpu.js?v=0.11.0"></script>
+<script src="js/resources.js?v=0.11.0"></script>
+<script src="js/app.js?v=0.11.0"></script>
 </body>
 </html>

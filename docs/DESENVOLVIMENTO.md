@@ -26,7 +26,10 @@ Não há servidor nem etapa de build: é HTML, CSS e JavaScript puro.
    e o worker manda as linhas para o Console.
 7. A estimativa de recursos usa uma terceira síntese (`stat -json` antes e depois de
    `techmap`); o ABC não existe no YoWASP, então a lógica é contada em portas de 2 entradas.
-8. `sw.js` (service worker) guarda o site (rede primeiro) e as bibliotecas do jsDelivr (cache
+8. A aba Ondas lê a mesma gravação do painel de sinais (uma amostra por ciclo do
+   `CLOCK_50`, guardada no worker) e a converte para o formato de `sim/vcd.js` (só as
+   mudanças); arquivos .vcd usam o mesmo formato, com valores de 4 estados.
+9. `sw.js` (service worker) guarda o site (rede primeiro) e as bibliotecas do jsDelivr (cache
    primeiro, versões fixas) para o modo offline; só é registrado em https:// e localhost.
 
 ## Estrutura
@@ -37,6 +40,7 @@ sim/core.js      simulador: JSON do Yosys -> JavaScript
 sim/vga.js       monitor VGA (sincronismo, polaridade, imagem)
 sim/rvasm.js     montador RV32I (cópia do Simulador VGA RISC-V) + linker script
 sim/rvdis.js     desmontador RV32I (painel do processador)
+sim/vcd.js       leitor de VCD e formato de trace da aba Ondas
 js/app.js        interface principal
 js/project.js    projeto: arquivos, testbenches, .qsf, programa .asm, pasta observada
 js/files.js      gerenciador de arquivos (criar, renomear, excluir, salvar, .zip)
@@ -44,6 +48,7 @@ js/editor.js     editor de código com destaque de sintaxe
 js/schematic.js  visualização do circuito (netlistsvg)
 js/workers.js    workers de síntese e de simulação
 js/cpu.js        painel do processador RISC-V (registradores e desmontagem)
+js/waves.js      aba Ondas: visualizador de formas de onda (gravação ou .vcd)
 js/console.js    console do $display
 js/resources.js  estimativa de recursos na Cyclone V
 js/share.js      projeto compartilhado por link (#p=..., deflate + base64url)
@@ -77,7 +82,8 @@ npm test
 | `tests/console.mjs` | `$display`/`$write` iguais aos do iverilog |
 | `tests/resources.mjs` | estimativa de recursos (M10K, registradores, pinos) |
 | `tests/replay.mjs` | valores dos fios no esquemático iguais aos da simulação principal |
-| `tests/ui.mjs` | a interface num navegador headless (http, `file://`, offline, pasta observada, editor, console, VCD, link, painel do RISC-V, circuito, celular) |
+| `tests/vcd.mjs` | leitor de VCD (arquivos do iverilog com x/z, escopos, aliases, reais) e a conversão da gravação |
+| `tests/ui.mjs` | a interface num navegador headless (http, `file://`, offline, pasta observada, editor, console, VCD, aba Ondas, link, painel do RISC-V, circuito, celular) |
 | `tests/bench.mjs` | velocidade do simulador (não falha, só mede) |
 
 A pasta `labs/` (com o processador de cada aluno) e o *Simulador VGA RISC-V.html* ficam fora

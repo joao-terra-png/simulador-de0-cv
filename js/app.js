@@ -14,7 +14,24 @@
   };
 
   const monitor = DE0Monitor.createMonitor($('monitor-host'));
-  const signals = DE0Signals.createSignals($('signals-host'), msg => { if (st.sim && st.loaded) st.sim.postMessage(msg); });
+  const signals = DE0Signals.createSignals($('signals-host'), msg => { if (st.sim && st.loaded) st.sim.postMessage(msg); }, {
+    onRows: () => waves && waves.rowsChanged(),
+    onWave: () => waves && waves.liveData(),
+  });
+  // aba Ondas: a fonte "ao vivo" usa os mesmos sinais do painel Sinais internos
+  const waves = DE0Waves.createViewer($('waves-host'), {
+    liveSource: {
+      id: 'live', title: 'Simulação (gravação)', live: true,
+      tree: () => signals.all.filter(s => !s.range).map(s => ({ path: s.name, width: s.width })),
+      rows: () => signals.watched.map(w => ({ path: w.name, fmt: w.fmt, width: w.width })),
+      add: p => signals.add(p), remove: p => signals.remove(p), move: (i, j) => signals.move(i, j),
+      setFmt: (p, f) => signals.setFmt(p, f), trace: () => signals.trace(),
+    },
+    depths: [1024, 4096, 16384, 65536],
+    recording: () => signals.recording(),
+    setRecording: (on, d) => signals.setRecording(on, d),
+    downloadVcd: () => signals.downloadVcd(),
+  });
   const board = DE0Board.createBoard($('placa'), {
     onInput: (name, value) => { if (st.sim && st.loaded) st.sim.postMessage({ type: 'input', name, value }); },
   });
@@ -73,7 +90,7 @@
   }
 
   // ---------------- abas ----------------
-  const TABS = ['placa', 'codigo', 'circuito'];
+  const TABS = ['placa', 'codigo', 'circuito', 'ondas'];
   function showTab(name, focus) {
     st.tab = name;
     for (const t of TABS) {
@@ -86,6 +103,7 @@
     if (name === 'codigo' && st.project && !files.current) { const f = st.project.files.has('top.sv') ? 'top.sv' : st.project.sources[0]; if (f) files.open(f, 0, false); }
     schematic.show(name === 'circuito');
     if (name === 'circuito') requestSchematic();
+    waves.show(name === 'ondas');
   }
   TABS.forEach((t, i) => {
     const b = $('tab-' + t);
@@ -597,5 +615,5 @@ endmodule
     setProject(new DE0Project.Project(name || 'teste', entries, { source: 'example' }));
   }
   async function openHandle(h) { setProject(await DE0Project.fromDirectoryHandle(h)); }
-  window.DE0App = { st, board, monitor, signals, files, schematic, con, cpu, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject }; // para depuração e testes
+  window.DE0App = { st, board, monitor, signals, waves, files, schematic, con, cpu, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject }; // para depuração e testes
 })();

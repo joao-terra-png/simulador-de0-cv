@@ -58,6 +58,32 @@ try {
   const p = await b.newPage(base + 'index.html');
   await exampleFlow(p, 'http');
 
+  console.log('• aba Ondas (visualizador de formas de onda)');
+  await p.eval(`DE0App.signals.add('div'); DE0App.signals.add('CLOCK_50'); DE0App.showTab('ondas')`);
+  await p.waitFor(`(s => s.trace && s.trace.vars === 2 && s.trace.end - s.trace.start > 20000)(DE0App.waves.state)`, 20000).catch(() => {});
+  const ws = await p.eval(`DE0App.waves.state`);
+  ok(ws.live && ws.trace && ws.trace.vars === 2 && ws.rows.join() === 'div,CLOCK_50' && ws.view, `gravação ligada sozinha e desenhada (${ws.trace && ws.trace.end - ws.trace.start} ns gravados)`);
+  // cursor no meio da gravação e pulo para a próxima transição do div (muda a cada ciclo)
+  const jumped = await p.eval(`(async () => {
+    document.getElementById('btn-run').click(); await new Promise(r => setTimeout(r, 600)); // pausa: a gravação para de mudar
+    const w = DE0App.waves, s = w.state, mid = Math.round((s.trace.start + s.trace.end) / 2 / 20) * 20;
+    w.setCursor(mid);
+    const v0 = parseInt(w.valueText(0), 16);
+    const c = document.getElementById('wv-canvas'); c.focus();
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    const v1 = parseInt(w.valueText(0), 16);
+    return { v0, v1, c0: mid, c1: w.state.cursor, clk: w.valueText(1), info: document.getElementById('wv-info').textContent };
+  })()`);
+  ok(jumped.c1 > jumped.c0 && jumped.v1 === jumped.v0 + 1 && /Cursor: ciclo/.test(jumped.info), `→ leva à próxima transição do div (${jumped.v0.toString(16)} -> ${jumped.v1.toString(16)}, ${jumped.info.split(' · ').slice(1).join(' · ')})`);
+  ok(jumped.clk === '1' || jumped.clk === '0', `CLOCK_50 com valor no cursor (${jumped.clk})`);
+  const vcdTxt = `$timescale 1ns $end\n$scope module tb $end\n$var wire 1 ! clk $end\n$var wire 8 " q [7:0] $end\n$var wire 4 # bus [3:0] $end\n$upscope $end\n$enddefinitions $end\n#0\n$dumpvars\n0!\nbx "\nbz #\n$end\n#5\n1!\nb101010 "\n#10\n0!\nb1111 #\n#20\n`;
+  const fv = await p.eval(`(() => { const w = DE0App.waves; w.openText('tb.vcd', ${JSON.stringify(vcdTxt)}); w.setCursor(7); const a = [0, 1, 2].map(i => w.valueText(i)); w.setCursor(2); const b = [0, 1, 2].map(i => w.valueText(i)); return { a, b, rows: w.state.rows, src: document.getElementById('wv-src').selectedOptions[0].textContent }; })()`);
+  ok(fv.src === 'tb.vcd' && fv.rows.join() === 'tb.clk,tb.q,tb.bus' && fv.a.join() === '1,2A,Z' && fv.b.join() === '0,XX,Z', `arquivo .vcd aberto: valores no cursor ${fv.b.join(' ')} → ${fv.a.join(' ')}`);
+  await p.eval(`(() => { const s = document.getElementById('wv-src'); s.value = 'live'; s.dispatchEvent(new Event('change')); })()`);
+  ok(await p.eval(`DE0App.waves.state.live && DE0App.waves.state.rows.length === 2`), 'volta para a gravação da simulação');
+  await p.eval(`DE0App.signals.setRecording(false); DE0App.signals.remove('div'); DE0App.signals.remove('CLOCK_50'); DE0App.showTab('placa'); document.getElementById('btn-run').click()`);
+  await p.waitFor(RUNNING, 10000);
+
   await p.eval(`document.getElementById('btn-run').click()`);
   await sleep(300);
   await p.eval(`document.getElementById('btn-step').click()`);

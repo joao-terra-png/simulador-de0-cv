@@ -61,6 +61,31 @@ try {
   await p.eval(`document.getElementById('sig-details').scrollIntoView({ block: 'start' })`);
   await sleep(400);
   await shot('sinais.png', 1440, 900);
+
+  // 5) aba Ondas: o contador visto ciclo a ciclo
+  await p.eval(`document.getElementById('wave-on').click(); document.getElementById('btn-run').click()`);
+  await sleep(500);
+  await p.eval(`for (const s of DE0App.signals.watched.map(w => w.name)) DE0App.signals.remove(s);
+    for (const s of ['CLOCK_50', 'KEY', 'div', 'cnt', 'LEDR']) DE0App.signals.add(s);
+    DE0App.signals.setFmt('div', 'dec'); DE0App.signals.setRecording(true, 1024); DE0App.showTab('ondas');
+    if (document.querySelector('.sw[aria-label=SW0]').getAttribute('aria-checked') !== 'true') DE0App.board.toggleSw(0);`);
+  await sleep(2500);
+  await p.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }))`); // KEY0 apertado por um instante
+  await sleep(30);
+  await p.eval(`document.dispatchEvent(new KeyboardEvent('keyup', { key: 'r' }))`);
+  await sleep(150);
+  await p.eval(`document.getElementById('btn-run').click()`);
+  await sleep(800);
+  await p.eval(`(() => {
+    const w = DE0App.waves; document.getElementById('wv-follow').click();
+    const span = 12 * 20, s = w.state, W = document.getElementById('wv-canvas').clientWidth;
+    w.fit(); w.zoom(span / W / w.state.view.tpp, W);
+    const v = w.state.view, at = f => Math.round((v.t0 + f * W * v.tpp) / 20) * 20 + 3;
+    w.setMarker(at(0.3)); w.setCursor(at(0.62));
+    document.getElementById('view-ondas').scrollIntoView({ block: 'start' });
+  })()`);
+  await sleep(500);
+  await shot('ondas.png', 1440, 900);
 } finally {
   await b.close();
   server.close();

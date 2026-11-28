@@ -8,7 +8,8 @@
     { sel: '#placa', title: '3. Use a placa', text: 'Clique nas chaves e segure os botões KEY (ativos em 0). Pelo teclado: 0–9 alternam as chaves e Q W E R seguram KEY3…KEY0.' },
     { sel: '#tab-codigo', title: '4. Edite o código', text: 'Na aba Código você edita os arquivos do projeto. Ctrl+S salva e sintetiza de novo; as linhas com erro ficam marcadas.' },
     { sel: '#tab-circuito', title: '5. Veja o circuito', text: 'A aba Circuito desenha o circuito gerado a partir do Verilog, com os fios coloridos pelo valor durante a simulação.' },
-    { sel: '#messages', title: '6. Leia as mensagens', text: 'Erros e avisos da síntese aparecem aqui, com o arquivo, a linha e uma dica. Clique numa mensagem para ir direto à linha no editor.' },
+    { sel: '#tab-ondas', title: '6. Veja as formas de onda', text: 'A aba Ondas mostra os sinais ciclo a ciclo, como no GTKWave ou no Surfer: zoom, cursor, marcador e pulo entre transições. Ela também abre arquivos .vcd do iverilog.' },
+    { sel: '#messages', title: '7. Leia as mensagens', text: 'Erros e avisos da síntese aparecem aqui, com o arquivo, a linha e uma dica. Clique numa mensagem para ir direto à linha no editor.' },
   ];
   let i = 0, box = null, ring = null, lastFocus = null;
 
