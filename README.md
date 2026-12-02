@@ -14,6 +14,13 @@ Computadores (AOC) e Sistemas Digitais da UFSCar. Você abre a pasta do lab — 
 `.v`, `.hex`, `.asm` — e vê a placa funcionando: LEDs, displays de 7 segmentos, chaves,
 botões e monitor VGA. Também dá para editar os arquivos e ver o circuito gerado.
 
+> [!NOTE]
+> **Feito com IA.** O código deste projeto foi escrito com a ajuda de inteligência artificial
+> ([Claude Code](https://claude.com/claude-code), da Anthropic), com revisão e testes humanos. O
+> simulador é comparado ciclo a ciclo com o Icarus Verilog em testes automáticos, mas pode ter
+> erros: na dúvida, confira na placa ou no Quartus e
+> [abra uma issue](https://github.com/joao-terra-png/simulador-de0-cv/issues).
+
 ## Por quê
 
 No Quartus, cada teste na placa exige sintetizar, fazer o *place & route* e gravar a FPGA:
@@ -204,6 +211,7 @@ arquivo local, a primeira síntese de cada sessão precisa de internet).
   [ELK](https://www.eclipse.org/elk/) (EPL-2.0).
 - Montador RV32I: *Simulador VGA RISC-V* da disciplina de AOC.
 - Labs: [menotti/aoc](https://github.com/menotti/aoc).
+- Desenvolvimento: código escrito com IA ([Claude Code](https://claude.com/claude-code)).
 
 Quer modificar o simulador ou rodar os testes? Veja [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).
 
