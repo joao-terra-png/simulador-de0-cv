@@ -406,3 +406,17 @@ input[type="search"] { font: inherit; color: var(--text); background: var(--pane
   .wv-main { grid-template-columns: minmax(110px, 42%) minmax(0, 1fr); }
   .wv-row select { display: none; }
 }
+
+/* ---------- modo embutido (?embed=1): dentro de um iframe de outra página ---------- */
+html.embed .tagline, html.embed #btn-tour, html.embed .open-row, html.embed .example-row, html.embed #btn-restore,
+html.embed #drop, html.embed .skip, html.embed .foot, html.embed [data-act="share"] { display: none !important; }
+html.embed body { min-height: 0; font-size: 14px; }
+html.embed .topbar { padding: .35rem .7rem; gap: .3rem 1rem; }
+html.embed .topbar h1 { font-size: 1rem; margin: 0; }
+html.embed .layout { grid-template-columns: 1fr; padding: .5rem; gap: .5rem; }
+html.embed .main { order: -1; }
+html.embed .panel { padding: .7rem; }
+@media (min-width: 1100px) {
+  html.embed .layout { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); }
+  html.embed .main { order: 0; }
+}

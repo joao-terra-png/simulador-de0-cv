@@ -31,6 +31,17 @@ Não há servidor nem etapa de build: é HTML, CSS e JavaScript puro.
    mudanças); arquivos .vcd usam o mesmo formato, com valores de 4 estados.
 9. `sw.js` (service worker) guarda o site (rede primeiro) e as bibliotecas do jsDelivr (cache
    primeiro, versões fixas) para o modo offline; só é registrado em https:// e localhost.
+   Não há lista de arquivos do site para manter: tudo o que a página carrega é guardado
+   na primeira visita (inclusive arquivos novos).
+10. Modo embutido (`?embed=1`, [EMBED.md](EMBED.md)): `js/embed.js` é o primeiro script; ele
+    isola o `localStorage` (prefixo `de0cv.embutido:`) antes de qualquer outro código ler
+    o armazenamento. `js/app.js` emite os eventos (`sintese`, `arquivoAlterado`,
+    `console`) e chama `DE0Embed.start`, que valida origem e remetente das mensagens e
+    executa os comandos em fila. Os comandos da simulação viram pedidos `{ type: 'req', op,
+    req }` ao worker (`handleReq` em `js/workers.js`), que responde `{ type: 'res', req,
+    ok, … }`; `rodarVetores` roda todos os vetores dentro do worker, sem depender do tempo
+    real. A comparação com os valores esperados e a decodificação dos displays ficam em
+    `js/embed.js`.
 
 ## Estrutura
 
@@ -53,9 +64,11 @@ js/console.js    console do $display
 js/resources.js  estimativa de recursos na Cyclone V
 js/share.js      projeto compartilhado por link (#p=..., deflate + base64url)
 js/tour.js       guia da primeira visita
+js/embed.js      modo embutido: armazenamento isolado, API por postMessage, correção por vetores
 js/markdown.js   enunciados dos exemplos (LEIAME.md)
 js/board.js, js/monitor.js, js/signals.js, js/errors.js, js/zip.js
 sw.js, manifest.webmanifest, icons/   modo offline e instalação (PWA)
+embed-demo.html  página de teste do modo embutido (um botão por comando)
 .github/workflows/testes.yml          testes no GitHub Actions a cada push
 exemplos/        exemplos (js/examples.js é gerado por tools/gen-examples.mjs)
 tests/           testes automáticos (Node)
@@ -84,6 +97,7 @@ npm test
 | `tests/replay.mjs` | valores dos fios no esquemático iguais aos da simulação principal |
 | `tests/vcd.mjs` | leitor de VCD (arquivos do iverilog com x/z, escopos, aliases, reais) e a conversão da gravação |
 | `tests/ui.mjs` | a interface num navegador headless (http, `file://`, offline, pasta observada, editor, console, VCD, aba Ondas, link, painel do RISC-V, circuito, celular) |
+| `tests/embed.mjs` | o modo embutido: o simulador num iframe dentro de uma página-mãe de teste; exemplos 04-contador e 02-decodificador, vetores que passam e que falham, eventos de síntese (com erro), console, edição pelo aluno, armazenamento isolado, recusa de outras origens (`proibido.test` mapeado para 127.0.0.1) e de mensagens que não vêm da página-mãe |
 | `tests/bench.mjs` | velocidade do simulador (não falha, só mede) |
 
 A pasta `labs/` (com o processador de cada aluno) e o *Simulador VGA RISC-V.html* ficam fora
@@ -103,6 +117,12 @@ do `apt` e o Chrome do próprio runner; com `CI` definido o Chrome é aberto com
   testes exigem que sejam iguais), faça commit e `git push`. Ao trocar a versão de uma
   biblioteca do jsDelivr, atualize também a lista que `js/app.js` pede para o `sw.js` guardar. O GitHub Pages atualiza em cerca
   de um minuto.
+- **Modo embutido em outro site**: acrescente a origem (ex.: `'https://minha-plataforma.org'`)
+  à lista `ORIGENS` de `js/embed.js`. Um comando novo entra em `comandos` (e em
+  `CAPACIDADES`), com teste em `tests/embed.mjs` e exemplo em `docs/EMBED.md` e
+  `embed-demo.html`; mudanças incompatíveis no protocolo trocam o número `PROTOCOLO`.
+- **Testar o modo embutido à mão**: sirva a pasta por http (ex.: `python -m http.server 8765`)
+  e abra `http://localhost:8765/embed-demo.html` (`file://` não serve: a origem seria `null`).
 
 ## Publicar no GitHub Pages
 

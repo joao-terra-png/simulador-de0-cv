@@ -164,6 +164,31 @@ com a instrução atual destacada. Em **Programa (.asm)** você pode trocar de p
 (por exemplo `examples/snake.asm`) e baixar o `.hex` gerado. O montador é o do *Simulador VGA
 RISC-V* da disciplina, validado byte a byte contra o montador do GNU.
 
+## Modo embutido
+
+Outra página (uma plataforma de exercícios, por exemplo) pode colocar o simulador num
+`<iframe>` com `?embed=1`, carregar um projeto, mexer nas chaves e botões e **corrigir o
+exercício automaticamente** com vetores de teste, tudo por `postMessage`:
+
+```html
+<iframe src="https://joao-terra-png.github.io/simulador-de0-cv/?embed=1&paineis=placa,codigo"></iframe>
+```
+
+```js
+frame.contentWindow.postMessage({ de0: 1, id: 'c1', type: 'rodarVetores', vetores: [
+  { entradas: { SW: 5 }, esperado: { LEDR: 5, HEX: '?5' } },
+] }, 'https://joao-terra-png.github.io');
+// resposta: { de0: 1, id: 'c1', ok: true, passou: true, aprovados: 1, total: 1, resultados: [ … ] }
+```
+
+No modo embutido o cabeçalho fica compacto, somem o guia, "Abrir pasta do lab", os exemplos e
+o link de compartilhar, e o que o aluno edita fica guardado à parte (não mexe nos projetos do
+uso normal). Só páginas de origens permitidas (`joao-terra-png.github.io`, `localhost` e
+`127.0.0.1`) podem controlar o simulador; para outro site, acrescente a origem em
+`js/embed.js`. O protocolo completo, com exemplos de todas as mensagens, está em
+[docs/EMBED.md](docs/EMBED.md); para testar à mão, abra
+[embed-demo.html](https://joao-terra-png.github.io/simulador-de0-cv/embed-demo.html).
+
 ## O que é simulado e o que não é
 
 O simulador executa o **mesmo circuito que o Yosys sintetiza**, ciclo a ciclo: lógica
