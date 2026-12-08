@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modo embutido: página de teste</title>
+<meta name="color-scheme" content="dark">
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #0f1419; color: #e6edf3; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 1rem; padding: 1rem; height: 100vh; box-sizing: border-box; }
+  @media (max-width: 1000px) { body { grid-template-columns: 1fr; height: auto; } }
+  iframe { width: 100%; height: 100%; min-height: 600px; border: 1px solid #30363d; border-radius: 8px; background: #161b22; }
+  aside { display: flex; flex-direction: column; gap: .6rem; min-height: 0; }
+  h1 { font-size: 1.1rem; margin: 0; } p { margin: 0; color: #8b949e; }
+  .btns { display: flex; flex-wrap: wrap; gap: .3rem; }
+  button { background: #21262d; color: inherit; border: 1px solid #30363d; border-radius: 6px; padding: .3rem .6rem; cursor: pointer; font: inherit; }
+  button:hover { border-color: #58a6ff; } button.prim { background: #1f6feb; border-color: #1f6feb; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 9rem; background: #0b0f14; color: inherit; border: 1px solid #30363d; border-radius: 6px; font: 12px/1.4 ui-monospace, monospace; padding: .4rem; }
+  #log { flex: 1; min-height: 12rem; overflow: auto; background: #0b0f14; border: 1px solid #30363d; border-radius: 6px; padding: .4rem; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; margin: 0; }
+  .out { color: #79c0ff; } .in { color: #7ee787; } .ev { color: #d2a8ff; } .err { color: #ff7b72; }
+  label { color: #8b949e; }
+</style>
+</head>
+<body>
+<iframe id="sim" title="Simulador DE0-CV (modo embutido)"></iframe>
+<aside>
+  <h1>Modo embutido: página de teste</h1>
+  <p>Cada botão preenche a mensagem abaixo e a envia ao simulador. Edite o JSON e use "Enviar" para mandar outra coisa. Protocolo: <a href="docs/EMBED.md" style="color:#58a6ff">docs/EMBED.md</a>.</p>
+  <label>Painéis:
+    <select id="paineis">
+      <option value="">placa, codigo (padrão)</option>
+      <option value="placa">placa</option>
+      <option value="placa,codigo,circuito,ondas">todos</option>
+    </select>
+  </label>
+  <div class="btns" id="btns"></div>
+  <textarea id="msg" spellcheck="false" aria-label="Mensagem (JSON)"></textarea>
+  <div class="btns"><button class="prim" id="send">Enviar</button><button id="clear">Limpar registro</button></div>
+  <pre id="log" aria-live="polite"></pre>
+</aside>
+<script>
+  const frame = document.getElementById('sim');
+  const log = document.getElementById('log');
+  const msg = document.getElementById('msg');
+  const base = new URL('index.html', location.href);
+  function abrir() {
+    const u = new URL(base); u.searchParams.set('embed', '1');
+    const p = document.getElementById('paineis').value; if (p) u.searchParams.set('paineis', p);
+    frame.src = u.href;
+  }
+  document.getElementById('paineis').addEventListener('change', abrir);
+  abrir();
+
+  function escrever(cls, prefixo, obj) {
+    const linha = document.createElement('div');
+    linha.className = cls;
+    let t = JSON.stringify(obj);
+    if (t.length > 1500) t = t.slice(0, 1500) + '…';
+    linha.textContent = `${new Date().toLocaleTimeString('pt-BR')} ${prefixo} ${t}`;
+    log.appendChild(linha);
+    log.scrollTop = log.scrollHeight;
+  }
+  window.addEventListener('message', ev => {
+    if (ev.source !== frame.contentWindow || !ev.data || ev.data.de0 === undefined) return;
+    const m = ev.data;
+    if (m.id === undefined) escrever('ev', '★ evento', m);
+    else escrever(m.ok ? 'in' : 'err', '← resposta', m);
+  });
+  let seq = 0;
+  function enviar(obj) {
+    obj = Object.assign({ de0: 1, id: 'demo-' + (++seq) }, obj);
+    escrever('out', '→', obj);
+    frame.contentWindow.postMessage(obj, base.origin);
+  }
+
+  const texto = async caminho => (await fetch(caminho)).text();
+  const EXEMPLOS = {
+    'carregar 04-contador': async () => ({ type: 'carregarProjeto', arquivos: { 'top.sv': await texto('exemplos/04-contador/top.sv'), 'LEIAME.md': await texto('exemplos/04-contador/LEIAME.md') } }),
+    'carregar 02-decodificador': async () => ({ type: 'carregarProjeto', arquivos: { 'top.sv': await texto('exemplos/02-decodificador/top.sv') } }),
+    'carregar com erro': () => ({ type: 'carregarProjeto', arquivos: { 'top.sv': 'module top(input logic [9:0] SW, output logic [9:0] LEDR);\n  assign LEDR = SW\nendmodule\n' } }),
+    obterArquivos: () => ({ type: 'obterArquivos', incluirNaoSalvos: true }),
+    definirEntradas: () => ({ type: 'definirEntradas', SW: 1, KEY: 15 }),
+    executar: () => ({ type: 'executar' }),
+    pausar: () => ({ type: 'pausar' }),
+    reiniciar: () => ({ type: 'reiniciar' }),
+    avancar: () => ({ type: 'avancar', ciclos: 50000 }),
+    lerSaidas: () => ({ type: 'lerSaidas' }),
+    lerSinais: () => ({ type: 'lerSinais', nomes: ['cnt', 'div'] }),
+    'rodarVetores (contador)': () => ({ type: 'rodarVetores', reiniciar: true, vetores: [
+      { entradas: { SW: 1, KEY: 15 }, ciclos: 150000, esperado: { LEDR: 3, HEX: '0003' } },
+      { entradas: { KEY: 14 }, ciclos: 2, esperado: { LEDR: 0, HEX: '0000' } },
+      { entradas: { KEY: 15, SW: 3 }, ciclos: 50000, esperado: { LEDR: 10, HEX: '000A', sinais: { cnt: 10 } } },
+      { ciclos: 50000, esperado: { LEDR: 99 } },
+    ] }),
+    'rodarVetores (decodificador)': () => ({ type: 'rodarVetores', vetores: [
+      { entradas: { SW: 0x05 }, esperado: { LEDR: 5, HEX: '?5' } },
+      { entradas: { SW: 0x3A }, esperado: { HEX: '3A' } },
+    ] }),
+    ping: () => ({ type: 'ping' }),
+  };
+  const btns = document.getElementById('btns');
+  for (const [nome, fn] of Object.entries(EXEMPLOS)) {
+    const b = document.createElement('button');
+    b.textContent = nome;
+    b.addEventListener('click', async () => { const m = await fn(); msg.value = JSON.stringify(m, null, 2); enviar(m); });
+    btns.appendChild(b);
+  }
+  document.getElementById('send').addEventListener('click', () => {
+    try { enviar(JSON.parse(msg.value)); } catch (e) { escrever('err', '✗ JSON inválido:', e.message); }
+  });
+  document.getElementById('clear').addEventListener('click', () => { log.textContent = ''; });
+</script>
+</body>
+</html>

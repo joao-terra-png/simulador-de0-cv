@@ -109,7 +109,14 @@
         if (s) { items.push({ name: nm, width: s.width, kind: 'sig', li: lists.length }); lists.push(s.bits); continue; }
         const m = nm.match(/^(.*)\[(\d+)\]$/);
         const mem = m && sim.memories.find(x => x.name === m[1]);
-        if (mem && +m[2] < mem.size) items.push({ name: nm, width: mem.width, kind: 'mem', mem, idx: +m[2] });
+        if (mem && +m[2] < mem.size) { items.push({ name: nm, width: mem.width, kind: 'mem', mem, idx: +m[2] }); continue; }
+        // bit ou faixa de um sinal: cnt[3] ou cnt[7:4]
+        const r = nm.match(/^(.*)\[(\d+)(?::(\d+))?\]$/);
+        const rs = r && sigMap.get(r[1]);
+        if (rs) {
+          const hi = +r[2], lo = r[3] === undefined ? hi : +r[3];
+          if (hi >= lo && hi < rs.width) { items.push({ name: nm, width: hi - lo + 1, kind: 'sig', li: lists.length }); lists.push(rs.bits.slice(lo, hi + 1)); }
+        }
       }
       let stride = 0;
       for (const it of items) { it.off = stride; it.words = Math.max(1, Math.ceil(it.width / 32)); stride += it.words; }
@@ -312,6 +319,101 @@
       schedule();
     }
 
+    function resetSim() {
+      sim.init(); total = 0; rateWin.length = 0; cnt.fill(0); samples = 0; resetWave();
+      if (vga) { vga.dec.reset(); vga.sampler.state.prev = 0; vga.sampler.state.phase = 0; vga.cycles = vga.samples = 0; }
+    }
+    function refreshAll() { post(); postVga(true); postWatch(true); postSchem(true); postConsole(true); postSets(true); }
+
+    // ---------- modo embutido: leituras e execução determinística ----------
+    const OUTS = ['LEDR', 'HEX0', 'HEX1', 'HEX2', 'HEX3', 'HEX4', 'HEX5'];
+    let outProbe = null;
+    function readOuts() {
+      if (!outProbe) {
+        const names = OUTS.filter(n => sim.outputs[n]);
+        outProbe = { names, probe: names.length ? sim.makeProbe(names.map(n => sim.outputs[n])) : null };
+      }
+      const r = {};
+      for (const n of OUTS) r[n] = null;
+      if (outProbe.probe) {
+        const o = outProbe.probe.read();
+        outProbe.names.forEach((n, j) => { r[n] = o[outProbe.probe.layout[j].off] >>> 0; });
+      }
+      return r;
+    }
+    function readSignals(names) {
+      const w = buildWatch(names || []);
+      readWatchInto(w, w.cur);
+      const found = new Set(w.items.map(it => it.name));
+      return {
+        valores: w.items.map(it => ({ nome: it.name, largura: it.width, palavras: Array.from(w.cur.subarray(it.off, it.off + it.words), x => x >>> 0) })),
+        naoEncontrados: (names || []).filter(n => !found.has(n)),
+      };
+    }
+    const MAX_CICLOS = 2e9;
+    function ciclosValidos(n) {
+      if (n === undefined || n === null) return 0;
+      if (!Number.isInteger(n) || n < 0 || n > MAX_CICLOS) throw new Error(`"ciclos" precisa ser um inteiro entre 0 e ${MAX_CICLOS}.`);
+      return n;
+    }
+    function setInputs(ent) {
+      const avisos = [];
+      for (const [k, v] of Object.entries(ent || {})) {
+        if (k === 'CLOCK_50') { avisos.push('CLOCK_50 é controlado pelo simulador e foi ignorado.'); continue; }
+        if (!sim.inputs[k]) { avisos.push(`O módulo top não tem a entrada ${k}.`); continue; }
+        if (!Number.isInteger(v) || v < 0) throw new Error(`Valor inválido para ${k}: use um inteiro não negativo.`);
+        sim.setInput(k, v);
+      }
+      sim.settle();
+      return avisos;
+    }
+    function handleReq(m) {
+      if (!sim) throw new Error('Nenhum circuito carregado (use carregarProjeto).');
+      switch (m.op) {
+        case 'pausar':
+          running = false; refreshAll();
+          return { ciclos: total };
+        case 'reiniciar':
+          resetSim(); refreshAll();
+          return { ciclos: total };
+        case 'avancar': {
+          const n = ciclosValidos(m.ciclos);
+          running = false;
+          if (hasClock) advance(n); else sim.settle();
+          refreshAll();
+          return { ciclos: total };
+        }
+        case 'saidas':
+          return { ciclos: total, saidas: readOuts() };
+        case 'sinais':
+          return Object.assign({ ciclos: total }, readSignals(m.nomes));
+        case 'vetores': {
+          const vs = m.vetores;
+          running = false;
+          for (const v of vs) ciclosValidos(v.ciclos); // valida tudo antes de começar
+          if (m.reiniciar) {
+            resetSim();
+            const d = {};
+            if (sim.inputs.SW) d.SW = 0;
+            if (sim.inputs.KEY) d.KEY = (1 << sim.inputs.KEY.width) - 1; // botões soltos
+            setInputs(d);
+          }
+          const resultados = [];
+          for (const v of vs) {
+            const avisos = setInputs(v.entradas);
+            const n = v.ciclos || 0;
+            if (hasClock && n > 0) advance(n);
+            else if (!hasClock && n > 0) avisos.push('O módulo não tem CLOCK_50: os ciclos foram ignorados (só a lógica combinacional).');
+            resultados.push({ ciclos: total, saidas: readOuts(), sinais: v.sinais && v.sinais.length ? readSignals(v.sinais) : null, avisos });
+          }
+          refreshAll();
+          return { resultados };
+        }
+        default:
+          throw new Error('Operação desconhecida: ' + m.op);
+      }
+    }
+
     self.onmessage = (ev) => {
       const m = ev.data;
       try {
@@ -327,15 +429,16 @@
             hasClock = !!sim.inputs.CLOCK_50;
             setupBoard();
             setupVga();
-            watch = null; wave.buf = null; swatch = null; sets.clear(); replay = null;
+            watch = null; wave.buf = null; swatch = null; sets.clear(); replay = null; outProbe = null;
             const ports = {};
             for (const [k, v] of Object.entries(sim.inputs)) ports[k] = { dir: 'input', width: v.width };
             for (const [k, v] of Object.entries(sim.outputs)) ports[k] = { dir: 'output', width: v.length };
             postMessage({
-              type: 'loaded', ports, groups: map.groups, stats: sim.stats, warnings: sim.warnings, hasClock,
+              type: 'loaded', seq: m.seq, ports, groups: map.groups, stats: sim.stats, warnings: sim.warnings, hasClock,
               vga: vga ? { pclk: vga.pclk ? vga.pclk.name : null, widths: vga.widths } : null, prints: sim.printFormats.length,
               ms: performance.now() - t0, signals: sim.signals.map(x => ({ name: x.name, width: x.width })),
-              memories: sim.memories.filter(x => !x.name.includes('$')) // ROMs automáticas do Yosys ficam de fora.map(x => ({ name: x.name, width: x.width, size: x.size })),
+              // ROMs automáticas do Yosys ficam de fora
+              memories: sim.memories.filter(x => !x.name.includes('$')).map(x => ({ name: x.name, width: x.width, size: x.size })),
             });
             post();
             postVga(true);
@@ -402,14 +505,21 @@
           }
           case 'reset':
             if (!sim) break;
-            sim.init(); total = 0; rateWin.length = 0; cnt.fill(0); samples = 0; resetWave();
-            if (vga) { vga.dec.reset(); vga.sampler.state.prev = 0; vga.sampler.state.phase = 0; vga.cycles = vga.samples = 0; }
-            post(); postVga(true); postWatch(true); postSchem(true); postConsole(true); postSets(true);
+            resetSim();
+            refreshAll();
             break;
+          case 'req': {
+            // pedidos do modo embutido: sempre respondidos com o mesmo número (req)
+            let out;
+            try { out = Object.assign({ ok: true }, handleReq(m)); }
+            catch (e) { out = { ok: false, erro: String((e && e.message) || e) }; }
+            postMessage(Object.assign({ type: 'res', req: m.req }, out));
+            break;
+          }
         }
       } catch (e) {
         running = false;
-        postMessage({ type: 'error', message: String((e && e.message) || e), unsupported: e && e.unsupported });
+        postMessage({ type: 'error', seq: m.type === 'load' ? m.seq : undefined, message: String((e && e.message) || e), unsupported: e && e.unsupported });
       }
     };
   }

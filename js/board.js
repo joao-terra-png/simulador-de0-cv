@@ -196,6 +196,24 @@
       configure, update, inputValues, toggleSw, setKey, releaseAll,
       keyShortcut: k => KEY_SHORTCUTS.indexOf(k.toLowerCase()),
       setSwitches(v) { state.sw = v & 0x3FF; renderSw(); },
+      // modo embutido: define SW e KEY (KEY ativo em 0, como na placa). Botões apertados por
+      // aqui ficam travados, para não soltarem quando a página perde o foco.
+      setInputs({ SW, KEY } = {}, send = true) {
+        if (SW !== undefined) { state.sw = SW & 0x3FF; renderSw(); if (send) this.sendInput('SW'); }
+        if (KEY !== undefined) {
+          const pressed = ~KEY & 0xF;
+          state.keyPressed = pressed; state.latch = pressed;
+          for (let i = 0; i < 4; i++) {
+            const down = !!(pressed & (1 << i));
+            keys[i].btn.setAttribute('aria-pressed', String(down));
+            keys[i].btn.classList.toggle('down', down);
+            keys[i].btn.classList.toggle('latched', down);
+          }
+          if (send) this.sendInput('KEY');
+        }
+        return inputValues();
+      },
+      sendInput: name => send(name),
     };
   }
 

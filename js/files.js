@@ -317,6 +317,8 @@
       setProject, open, refresh, saveAll,
       setMarkers(list) { markers = list || []; applyMarkers(); },
       get dirtyCount() { return dirtyList().length; },
+      // textos ainda não salvos (caminho -> texto), usado pelo modo embutido
+      unsaved() { const o = {}; for (const p of dirtyList()) o[p] = buffers.get(p).text; return o; },
       get current() { return current; },
       get editor() { return editor; },
       // arquivos que mudaram fora (pasta observada)

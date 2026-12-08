@@ -6,11 +6,16 @@
   const Asm = DE0RvAsm();
   const fmt = (n, d) => n.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
   const WORKSPACE = 'de0cv.workspace';
+  const EMBED = !!(window.DE0Embed && DE0Embed.active);
+  // eventos para o modo embutido (js/embed.js); no uso normal ninguém escuta
+  const hooks = {};
+  function emit(type, data) { for (const fn of hooks[type] || []) { try { fn(data); } catch (e) { console.error(e); } } }
+  function on(type, fn) { (hooks[type] = hooks[type] || []).push(fn); return () => { hooks[type] = hooks[type].filter(f => f !== fn); }; }
 
   const st = {
     project: null, synth: null, sim: null, synthId: 0, synthBusy: false, synthAgain: false,
     loaded: false, running: false, hasClock: false, wantRun: true, stopWatch: null, lastTexts: null, top: null,
-    tab: 'placa', markers: [], lastPlan: null, okPlanId: 0, schemFor: -1, schemSeq: 0, schemPending: false,
+    tab: 'placa', loading: new Map(), reqs: new Map(), reqSeq: 0, markers: [], lastPlan: null, okPlanId: 0, schemFor: -1, schemSeq: 0, schemPending: false,
   };
 
   const monitor = DE0Monitor.createMonitor($('monitor-host'));
@@ -36,7 +41,7 @@
     onInput: (name, value) => { if (st.sim && st.loaded) st.sim.postMessage({ type: 'input', name, value }); },
   });
   const files = DE0Files.createFiles($('files-host'), {
-    onSaved: () => { if (!st.project) return; fillTop(); fillPrograms(); renderFiles(); saveWorkspace(); synthesize(); },
+    onSaved: paths => { if (!st.project) return; for (const caminho of paths || []) emit('arquivoAlterado', { caminho }); fillTop(); fillPrograms(); renderFiles(); saveWorkspace(); synthesize(); },
   });
   const con = DE0Console.createConsole();
   const cpu = DE0Cpu.createCpu(msg => { if (st.sim && st.loaded) st.sim.postMessage(msg); });
@@ -90,7 +95,12 @@
   }
 
   // ---------------- abas ----------------
-  const TABS = ['placa', 'codigo', 'circuito', 'ondas'];
+  const TABS = ['placa', 'codigo', 'circuito', 'ondas'].filter(t => !EMBED || DE0Embed.paineis.includes(t));
+  if (EMBED) {
+    for (const t of ['placa', 'codigo', 'circuito', 'ondas']) if (!TABS.includes(t)) { $('tab-' + t).hidden = true; $('view-' + t).hidden = true; }
+    if (TABS.length < 2) document.querySelector('.tabs').hidden = true;
+    st.tab = TABS[0];
+  }
   function showTab(name, focus) {
     st.tab = name;
     for (const t of TABS) {
@@ -154,6 +164,8 @@
       });
     } else if (p.source === 'example') {
       $('watch-info').textContent = 'Exemplo embutido: edite à vontade na aba Código (as alterações ficam neste navegador).';
+    } else if (p.source === 'embed') {
+      $('watch-info').textContent = 'Exercício carregado pela plataforma. Ao salvar um arquivo na aba Código, a síntese roda de novo.';
     } else if (p.source === 'workspace') {
       $('watch-info').textContent = 'Projeto guardado neste navegador. Use "Baixar .zip" na aba Código para levar os arquivos.';
     } else {
@@ -220,7 +232,7 @@
     if (!doc) return;
     const html = DE0Markdown.render(p.files.get(doc).text);
     const md = box.querySelector('.md');
-    if (md.dataset.src !== doc + html.length) { md.innerHTML = html; md.dataset.src = doc + html.length; box.open = p.source === 'example'; }
+    if (md.dataset.src !== doc + html.length) { md.innerHTML = html; md.dataset.src = doc + html.length; box.open = p.source === 'example' || p.source === 'embed'; }
   }
 
   // ---------------- projeto no navegador (sem pasta) ----------------
@@ -229,7 +241,7 @@
     if (!p || p.persist !== 'memory') return;
     try {
       localStorage.setItem(WORKSPACE, JSON.stringify({ name: p.name, at: Date.now(), files: p.texts() }));
-      showRestore();
+      if (!EMBED) showRestore();
     } catch (e) { status('Não foi possível guardar o projeto neste navegador (pouco espaço). Baixe o .zip.', 'error'); }
   }
   function readWorkspace() { try { return JSON.parse(localStorage.getItem(WORKSPACE) || 'null'); } catch (_) { return null; } }
@@ -274,6 +286,9 @@ endmodule
     return d;
   }
 
+  // erros de síntese no formato do modo embutido
+  function synthEvent(estado, project, erros) { emit('sintese', { estado, erros: erros || [], project }); }
+  const embedErrors = items => items.filter(e => e.level === 'error').map(e => ({ arquivo: e.file || null, linha: e.line || null, mensagem: e.msg, dica: e.hint || undefined }));
   function synthesize() {
     const p = st.project;
     if (!p) return;
@@ -281,15 +296,17 @@ endmodule
     const top = $('sel-top').value;
     clearMessages();
     st.markers = [];
-    if (!top) { addMessage('error', 'Nenhum módulo encontrado', 'O projeto não tem arquivos .sv/.v com módulos (fora o testbench). Crie um na aba Código.'); status('Nada para sintetizar.', 'error'); files.setMarkers([]); return; }
-    if (!p.sources.length) { addMessage('error', 'Nenhum arquivo fonte', 'Só encontrei testbenches.'); files.setMarkers([]); return; }
+    const early = mensagem => synthEvent('erro', p, [{ arquivo: null, linha: null, mensagem }]);
+    if (!top) { early('Nenhum módulo encontrado: o projeto não tem arquivos .sv/.v com módulos.'); addMessage('error', 'Nenhum módulo encontrado', 'O projeto não tem arquivos .sv/.v com módulos (fora o testbench). Crie um na aba Código.'); status('Nada para sintetizar.', 'error'); files.setMarkers([]); return; }
+    if (!p.sources.length) { early('Nenhum arquivo fonte: só encontrei testbenches.'); addMessage('error', 'Nenhum arquivo fonte', 'Só encontrei testbenches.'); files.setMarkers([]); return; }
     let prog = null;
     try { prog = p.prepareProgram($('sel-prog').value, Asm); }
     catch (e) { prog = { level: 'error', note: 'Erro interno no montador: ' + e.message, errors: [] }; }
     showProgram(prog);
     st.program = prog;
     if (prog && prog.errors) for (const e of prog.errors) if (e.line) st.markers.push({ file: prog.asm, line: e.line, level: 'error', msg: e.msg });
-    if (prog && prog.level === 'error' && !(prog.target && p.files.has(prog.target))) { status('Erro ao montar o programa. Veja as mensagens.', 'error'); files.setMarkers(st.markers); return; }
+    if (prog && prog.level === 'error' && !(prog.target && p.files.has(prog.target))) {
+      synthEvent('erro', p, (prog.errors && prog.errors.length ? prog.errors : [{ msg: prog.note }]).map(e => ({ arquivo: e.line ? prog.asm : null, linha: e.line || null, mensagem: e.msg }))); status('Erro ao montar o programa. Veja as mensagens.', 'error'); files.setMarkers(st.markers); return; }
     ensureWorkers();
     const ignored = [];
     const plan = p.buildSynth(prog, (path, text) => {
@@ -315,11 +332,12 @@ endmodule
     st.lastTexts = p.texts();
     if (prog && prog.hex) st.lastTexts[prog.target] = prog.hex;
     st.synthId++;
-    st.pendingPlan = { id: st.synthId, tree: plan.tree, sources: plan.sources, includeDirs: plan.includeDirs, defines: defs, top };
+    st.pendingPlan = { id: st.synthId, tree: plan.tree, sources: plan.sources, includeDirs: plan.includeDirs, defines: defs, top, project: p };
     st.synthStart = performance.now();
     $('btn-synth').disabled = true;
     status(`Sintetizando "${top}" com o Yosys…`, 'busy');
     st.synth.postMessage({ id: st.synthId, tree: plan.tree, script });
+    synthEvent('iniciada', p);
   }
 
   // esquemático: síntese à parte, sem achatar a hierarquia (só quando a aba Circuito é aberta)
@@ -387,6 +405,7 @@ endmodule
     if (m.kind === 'error') {
       const errs = items.filter(e => e.level === 'error');
       if (!errs.length) addMessage('error', 'A síntese falhou', m.message);
+      synthEvent('erro', st.pendingPlan.project, errs.length ? embedErrors(items) : [{ arquivo: null, linha: null, mensagem: m.message || 'A síntese falhou.' }]);
       showYosysItems(errs, 10);
       const warns = items.filter(e => e.level === 'warning');
       if (warns.length) showYosysItems(warns, 5);
@@ -399,7 +418,8 @@ endmodule
     st.synthWarnings = items.filter(e => e.level === 'warning');
     status('Montando o simulador…', 'busy');
     st.loaded = false;
-    st.sim.postMessage({ type: 'load', json: m.json, top: st.top, inputs: board.inputValues() });
+    st.loading.set(st.pendingPlan.id, st.pendingPlan);
+    st.sim.postMessage({ type: 'load', json: m.json, top: st.top, inputs: board.inputValues(), seq: st.pendingPlan.id });
     if (st.synthAgain) { st.synthAgain = false; synthesize(); }
     else if (st.tab === 'circuito' || st.schemPending) { st.schemPending = false; if (st.tab === 'circuito') requestSchematic(); }
     $('btn-res').disabled = false;
@@ -426,7 +446,12 @@ endmodule
     if (m.type === 'schemVals') { schematic.updateReplay(m); return; }
     if (m.type === 'schemReplayError') { schematic.replayFailed(m.message); return; }
     if (m.type === 'schemReplayOk') return;
-    if (m.type === 'console') { con.add(m.lines, m.dropped); return; }
+    if (m.type === 'console') { con.add(m.lines, m.dropped); if (m.lines.length) emit('console', { linhas: m.lines.map(l => ({ ciclo: l.cycle, texto: l.text })) }); return; }
+    if (m.type === 'res') {
+      const r = st.reqs.get(m.req);
+      if (r) { st.reqs.delete(m.req); if (m.ok) r.resolve(m); else r.reject(new Error(m.erro)); }
+      return;
+    }
     if (m.type === 'watchSet') { cpu.update(m); return; }
     if (m.type === 'note') { addMessage('info', 'Monitor VGA', m.text); return; }
     if (m.type === 'loaded') {
@@ -459,6 +484,9 @@ endmodule
       setControls(true);
       st.sim.postMessage({ type: 'limit', on: $('sel-limit').value === '1' });
       if (st.wantRun && m.hasClock) run(); else status(m.hasClock ? 'Pausado.' : 'Pronto (sem clock).', '');
+      const plan = st.loading.get(m.seq);
+      st.loading.delete(m.seq);
+      synthEvent('concluida', plan && plan.project);
       return;
     }
     if (m.type === 'error') {
@@ -466,6 +494,9 @@ endmodule
       setControls(false);
       addMessage('error', 'O simulador não conseguiu montar o circuito', m.message, { hint: DE0Errors.simHint(m.message, m.unsupported) });
       status('Erro ao montar o simulador.', 'error');
+      const plan = m.seq !== undefined && st.loading.get(m.seq);
+      st.loading.delete(m.seq);
+      if (plan) synthEvent('erro', plan.project, [{ arquivo: null, linha: null, mensagem: 'O simulador não conseguiu montar o circuito: ' + m.message }]);
     }
   }
 
@@ -573,7 +604,7 @@ endmodule
     const s = JSON.parse(localStorage.getItem('de0cv.settings') || 'null');
     if (s) { $('chk-sim').checked = s.sim !== false; $('in-defs').value = s.defs || ''; }
   } catch (_) { /* ignora */ }
-  showRestore();
+  if (!EMBED) showRestore();
   $('btn-tour').addEventListener('click', () => DE0Tour.start());
   // projeto compartilhado por link (#p=...)
   async function openShared() {
@@ -591,7 +622,7 @@ endmodule
   }
   window.addEventListener('hashchange', () => { if (DE0Share.fromLocation()) openShared(); });
   const sharedPromise = openShared();
-  if (!DE0Tour.seen() && !/semguia/.test(location.href)) setTimeout(() => { if (!DE0Tour.seen()) DE0Tour.start(); }, 700);
+  if (!EMBED && !DE0Tour.seen() && !/semguia/.test(location.href)) setTimeout(() => { if (!DE0Tour.seen()) DE0Tour.start(); }, 700);
   void sharedPromise;
 
   if (location.protocol === 'file:') $('env-info').textContent = 'Aberto como arquivo local (file://). Tudo funciona, mas a primeira síntese precisa de internet para baixar o Yosys.';
@@ -615,5 +646,47 @@ endmodule
     setProject(new DE0Project.Project(name || 'teste', entries, { source: 'example' }));
   }
   async function openHandle(h) { setProject(await DE0Project.fromDirectoryHandle(h)); }
-  window.DE0App = { st, board, monitor, signals, waves, files, schematic, con, cpu, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject }; // para depuração e testes
+
+  // ---------------- modo embutido ----------------
+  // pedido ao worker de simulação, respondido com { type: 'res', req, ok, ... }
+  function simReq(op, args) {
+    if (!st.sim || !st.loaded) return Promise.reject(new Error('Nenhum circuito carregado.'));
+    const req = ++st.reqSeq;
+    return new Promise((resolve, reject) => {
+      st.reqs.set(req, { resolve, reject });
+      st.sim.postMessage(Object.assign({ type: 'req', op, req }, args));
+    }).then(r => { delete r.type; delete r.req; delete r.ok; return r; });
+  }
+  // abre um projeto vindo da plataforma e espera a síntese (e a montagem do simulador) terminar
+  function loadProject(arquivos, opt) {
+    const entries = Object.entries(arquivos).map(([path, text]) => ({ path, text, lastModified: Date.now(), size: text.length }));
+    const p = new DE0Project.Project(opt.nome || 'exercicio', entries, { source: 'embed' });
+    if (opt.top && !p.candidates.includes(opt.top)) return Promise.reject(new Error(`Módulo top "${opt.top}" não encontrado (há: ${p.candidates.join(', ') || 'nenhum'}).`));
+    return new Promise(resolve => {
+      const off = on('sintese', d => {
+        if (d.project !== p || d.estado === 'iniciada') return;
+        off();
+        resolve(d.estado === 'concluida'
+          ? { sintetizado: true, top: st.top, portas: st.ports, erros: [] }
+          : { sintetizado: false, top: st.top, erros: d.erros });
+      });
+      st.wantRun = opt.executar;
+      st.top = opt.top || null;
+      // o circuito do exercício anterior não vale mais: os comandos esperam a nova síntese
+      if (st.sim && st.loaded) { st.loaded = false; setControls(false); st.sim.postMessage({ type: 'pause' }); }
+      setProject(p);
+    });
+  }
+  const embedApi = {
+    on: (type, fn) => on(type, d => { const o = Object.assign({}, d); delete o.project; fn(o); }),
+    loadProject,
+    loaded: () => !!(st.sim && st.loaded),
+    getFiles: () => ({ arquivos: st.project ? st.project.texts() : {}, naoSalvos: files.unsaved ? Object.keys(files.unsaved()) : [], top: st.top }),
+    unsaved: () => files.unsaved(),
+    setInputs: (v, send) => { const r = board.setInputs(v, send !== false); return r; },
+    run, stopFreeRun: () => { st.wantRun = false; status('Pausado (controlado pela página que embute o simulador).', ''); },
+    simReq,
+  };
+  window.DE0App = { st, board, monitor, signals, waves, files, schematic, con, cpu, synthesize, run, pause, step, loadFiles, openHandle, showTab, newProject, embed: EMBED ? embedApi : null }; // para depuração e testes
+  if (EMBED) { showTab(st.tab); DE0Embed.start(embedApi); }
 })();
